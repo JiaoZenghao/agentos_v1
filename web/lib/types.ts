@@ -97,6 +97,7 @@ export type Audit = {
 };
 export type Section =
   | "home"
+  | "projects"
   | "notebooks"
   | "workflow"
   | "chat"

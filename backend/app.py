@@ -2,7 +2,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import admin, knowledge, mcp_service, notebooks, schedules, vouchers, workflows
+from . import admin, knowledge, mcp_service, notebooks, projects, schedules, vouchers, workflows
 from .telemetry import configure_api
 from .platform_core import Context, PlatformRun, SessionLocal, account_workspaces, context
 
@@ -12,6 +12,7 @@ for router in (
     knowledge.router,
     mcp_service.router,
     notebooks.router,
+    projects.router,
     schedules.router,
     vouchers.router,
     workflows.router,
