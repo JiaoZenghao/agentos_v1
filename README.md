@@ -4,12 +4,13 @@
 
 ## 在 Codex Cloud 开发
 
-使用当前项目的 checkout。Cloud 镜像需要 Python 3.12、uv、Node.js 26.x、npm、curl、FFmpeg 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
+使用当前项目的 checkout。Cloud 镜像需要 uv、Node.js 26.x、npm、curl、FFmpeg 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
 
 ```sh
 cd /workspace/agentos_v1
+export UV_CACHE_DIR="$PWD/.data/uv-cache"
 ./scripts/cloud-install.sh
-.venv/bin/python scripts/cloud-dev.py
+uv run --locked python scripts/cloud-dev.py
 ```
 
 打开本机的 3000 端口。启动器在回环地址启动 Next.js、平台 API、Agno Runtime 和后台 Worker，运行 Alembic 迁移，并在退出时关闭整组进程。业务数据和原件保存在忽略提交的 `.data/` 下。此模式使用 SQLite、本地对象目录和确定性的 Agno 模型，适合在没有企业凭证时开发。问答会摘录证据，单证模型识别带标签的字段。
@@ -28,13 +29,19 @@ cd /workspace/agentos_v1
 币种：CNY
 ```
 
+## Python 与依赖
+
+`.python-version` 固定开发解释器，`pyproject.toml` 声明运行依赖和 `dev` 开发组，`uv.lock` 锁定各平台的解析结果。项目已在 uv 0.13.9 验证。从仓库根目录运行 `uv sync --locked --managed-python` 即可创建或更新开发环境，缺少指定解释器时 uv 会自动下载。只安装运行依赖使用 `uv sync --locked --managed-python --no-dev`。
+
+添加运行依赖用 `uv add 包名`，添加测试工具用 `uv add --dev 包名`，升级某个依赖用 `uv lock --upgrade-package 包名`。将依赖声明和更新后的锁文件一并提交。
+
 ## 验证当前 checkout
 
 在另一个终端执行。HTTP 冒烟会创建带唯一标识的合成样本，测试两个部门的权限、文档引用、断线续读、重复提交、审批和导出。
 
 ```sh
-.venv/bin/python -m pytest -q
-.venv/bin/python scripts/smoke.py
+uv run --locked pytest -q
+uv run --locked python scripts/smoke.py
 npm --prefix web run typecheck
 NEXT_DIST_DIR=.next-build NEXT_TELEMETRY_DISABLED=1 npm --prefix web run build
 ```

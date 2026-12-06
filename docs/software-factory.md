@@ -26,10 +26,10 @@ flowchart LR
 ./scripts/cloud-install.sh
 pstack_dir=$(./scripts/install-pstack.sh)
 cat "$pstack_dir/pstack/skills/poteto-mode/SKILL.md"
-.venv/bin/python scripts/cloud-dev.py
+uv run --locked python scripts/cloud-dev.py
 ```
 
-在另一个终端执行 `.venv/bin/python -m pytest -q`、`npm --prefix web run typecheck` 和 `.venv/bin/python scripts/smoke.py`。需要检验持久任务或租户权限时，用 Compose 和 [故障验证记录](verification.md)。Actions 用独立运行器从空库迁移、构建全部镜像，并从真实 Web、API 与 Worker 执行业务冒烟。
+在另一个终端执行 `uv run --locked pytest -q`、`npm --prefix web run typecheck` 和 `uv run --locked python scripts/smoke.py`。需要检验持久任务或租户权限时，用 Compose 和 [故障验证记录](verification.md)。Actions 用独立运行器从空库迁移、构建全部镜像，并从真实 Web、API 与 Worker 执行业务冒烟。
 
 pstack 上游内容按提交锁定，由脚本安装到忽略提交的 `.data/pstack/`。Codex 读取这些 playbook，使用自身的工具执行验证与 GitHub 操作。Cursor 的模型选择和 slash 命令运行机制由 Cursor 自己提供。
 

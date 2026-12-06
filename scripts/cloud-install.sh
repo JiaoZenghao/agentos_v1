@@ -4,10 +4,9 @@ cd "$(dirname "$0")/.."
 export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.data/uv-cache}"
 export npm_config_cache="${npm_config_cache:-$PWD/.data/npm-cache}"
 mkdir -p "$UV_CACHE_DIR" .data/tessdata
-if [[ ! -x .venv/bin/python ]]; then
-  uv venv .venv --python 3.12
-fi
-uv pip install --python .venv/bin/python -r requirements-dev.txt
+export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-$PWD/.data/uv-python}"
+uv python install --no-bin
+uv sync --locked --managed-python
 command -v tesseract >/dev/null
 command -v ffmpeg >/dev/null || { echo "Install FFmpeg with libx264 for storyboard rendering." >&2; exit 1; }
 base=https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd

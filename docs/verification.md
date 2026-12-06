@@ -24,7 +24,7 @@
 默认测试运行会跳过两项依赖专用基础设施的检查。跨副本测试需将 `RUNTIME_URL` 与 `RUNTIME_HA_PEER` 指向共享数据库和 Redis 的两个演示模型实例，设置 `AGNO_DURABLE=1`，客户端与运行时使用同一 `RUNTIME_JWT_SECRET`。崩溃接管测试自行启动并终止子进程，使用两项专用测试连接 `AGNO_RECOVERY_DB` 和 `AGNO_RECOVERY_REDIS`。为该测试分配空闲数据库，避免其他消费者领取测试任务。
 
 ```sh
-.venv/bin/python -m pytest -q tests/test_runtime.py tests/test_runtime_recovery.py
+uv run --locked pytest -q tests/test_runtime.py tests/test_runtime_recovery.py
 ```
 
 ## 需要现场验收的指标

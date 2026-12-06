@@ -12,7 +12,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / ".data"
-PYTHON = ROOT / ".venv/bin/python"
+PYTHON = sys.executable if sys.prefix != sys.base_prefix else ROOT / ".venv/bin/python"
 
 
 def main():
