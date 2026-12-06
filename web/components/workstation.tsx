@@ -2,6 +2,9 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Layers3,
+  FlaskConical,
+  Clapperboard,
+  Store,
   NotebookPen,
   FolderKanban,
   Workflow,
@@ -26,6 +29,9 @@ import { Vouchers } from "./vouchers";
 import { Projects } from "./projects";
 import { Notebooks } from "./notebooks";
 import { WorkflowStudio } from "./workflow-studio";
+import { Experiments } from "./experiments";
+import { Storyboards } from "./storyboards";
+import { Marketplace } from "./marketplace";
 import { Admin } from "./admin";
 import { Button } from "./ui/button";
 import { Notice } from "./common";
@@ -38,6 +44,9 @@ const nav = [
   { id: "projects", text: "项目协作", icon: FolderKanban },
   { id: "notebooks", text: "笔记本", icon: NotebookPen },
   { id: "workflow", text: "流程画布", icon: Workflow },
+  { id: "experiments", text: "实验分析", icon: FlaskConical },
+  { id: "storyboards", text: "分镜视频", icon: Clapperboard },
+  { id: "marketplace", text: "工作区市场", icon: Store },
   { id: "runs", text: "运行记录", icon: Terminal },
   { id: "admin", text: "平台管理", icon: Settings2 },
 ] as const;
@@ -301,6 +310,9 @@ function Workspace({
           {me && section === "projects" && <Projects api={api} me={me} />}
           {me && section === "notebooks" && <Notebooks api={api} me={me} />}
           {me && section === "workflow" && <WorkflowStudio api={api} me={me} />}
+          {me && section === "experiments" && <Experiments api={api} />}
+          {me && section === "storyboards" && <Storyboards api={api} />}
+          {me && section === "marketplace" && <Marketplace api={api} me={me} />}
           {me && section === "runs" && <Runs api={api} />}
           {me &&
             section === "admin" &&

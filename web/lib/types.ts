@@ -103,5 +103,8 @@ export type Section =
   | "chat"
   | "documents"
   | "vouchers"
+  | "experiments"
+  | "storyboards"
+  | "marketplace"
   | "runs"
   | "admin";

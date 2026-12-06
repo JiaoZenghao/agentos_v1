@@ -7,7 +7,7 @@ RUN --mount=type=secret,id=cloud_ca,target=/run/secrets/cloud_ca,mode=0444 \
     ca=/etc/ssl/certs/ca-certificates.crt && \
     if [ -s /run/secrets/cloud_ca ]; then ca=/run/secrets/cloud_ca; fi && \
     apt-get -o Acquire::https::CaInfo="$ca" update && \
-    apt-get -o Acquire::https::CaInfo="$ca" install -y --no-install-recommends tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr && \
+    apt-get -o Acquire::https::CaInfo="$ca" install -y --no-install-recommends tesseract-ocr-eng tesseract-ocr-chi-sim tesseract-ocr ffmpeg && \
     rm -rf /var/lib/apt/lists/*
 COPY requirements.txt .
 RUN --mount=type=secret,id=cloud_ca,target=/run/secrets/cloud_ca \

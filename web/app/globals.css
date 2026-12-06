@@ -140,6 +140,8 @@ small {
   padding-left: 11px;
 }
 .sidebar nav {
+  overflow-y: auto;
+  min-height: 0;
   display: grid;
   gap: 5px;
   margin-top: 39px;

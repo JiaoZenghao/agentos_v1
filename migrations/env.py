@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, pool
 from backend.platform_core import Base
 
 # Load model declarations before Alembic compares the live schema with metadata.
-for component in ("knowledge", "notebooks", "projects", "schedules", "vouchers", "workflows"):
+for component in ("knowledge", "marketplace", "notebooks", "projects", "schedules", "vouchers", "workflows"):
     import_module(f"backend.{component}")
 
 url = os.environ.get("DATABASE_URL", "sqlite:///./agentos.db")

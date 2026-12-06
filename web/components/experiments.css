@@ -1,0 +1,22 @@
+.experiment-table {
+  overflow-x: auto;
+}
+.experiment-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.experiment-table caption {
+  text-align: left;
+  padding: 8px 0;
+}
+.experiment-table th,
+.experiment-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  white-space: nowrap;
+}
+.experiment-table tr > :first-child {
+  text-align: left;
+}

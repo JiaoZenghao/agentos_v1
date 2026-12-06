@@ -1,0 +1,6 @@
+.storyboards { display: grid; gap: 1rem; }
+.storyboards h2, .storyboards p { margin: 0; }
+.storyboards p, .storyboard-actions span { color: var(--muted); font-size: .875rem; }
+.storyboard-actions { display: flex; align-items: center; gap: 1rem; }
+.storyboard-preview { display: grid; justify-items: start; gap: 1rem; padding: 1rem; }
+.storyboard-preview video { width: min(100%, 768px); background: #132c32; border-radius: .5rem; }
