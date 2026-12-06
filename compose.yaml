@@ -106,7 +106,6 @@ services:
     depends_on: *start
     environment:
       <<: *platform
-      ERP_TOKEN: "${ERP_TOKEN:-}"
       WORKER_DATABASE_URL: postgresql+psycopg://agentos_worker:demo-worker@db:5432/agentos
   web:
     build: ./web

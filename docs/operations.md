@@ -119,3 +119,5 @@ kubectl -n agentos get scheduledbackup,backup
 1. 通过 AgentOS release 工作流发布稳定版本。依照发布记录校验 SHA256SUMS，将两个已测试镜像归档导入企业仓库并推送，记录各自的 linux/amd64 单平台 manifest digest。部署前确认迁移向后兼容、备份可恢复。
 2. 从 main 手动运行 **AgentOS deployment**，选择环境与 `deploy`，填写版本号和两个 `registry/repository@sha256:…`。作业读取该版本的 Chart，核对 Release manifest、提交和注册表镜像配置摘要，再执行 Helm。已存在的发布在升级失败时由 Helm 自动回滚；首次安装失败会清理安装资源。通过上节的集群检查和业务验证确认部署。
 3. 手动恢复时，用 `helm history agentos -n <namespace>` 查找之前成功部署的版本。选择相同环境和 `rollback`，填写状态为 superseded 的正整数 revision。作业等待资源就绪并将 Helm 的结果作为工作流结果。同一环境的操作串行执行。回滚恢复该 revision 的应用清单和镜像；数据库和外部写入依照备份恢复计划单独处理。
+
+回滚到仅支持间隔计划的版本时，保留数据库在已升级的 schema。旧 worker 继续处理间隔计划，Cron 计划保存在独立的队列表中并暂停执行。重新部署支持 Cron 的版本后，worker 会处理每个启用计划的一个已到期时段，再按其时区计算下一次执行时间。若要降级数据库，须先停止所有调度写入并备份；跨过首次支持 Cron 的迁移前，将现有 Cron 计划显式转换为业务确认的间隔计划。

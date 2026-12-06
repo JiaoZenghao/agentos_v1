@@ -155,6 +155,36 @@ def test_published_tool_policy_rejects_before_storing_or_charging(desk, tmp_path
     assert not (tmp_path / "objects").exists()
 
 
+@pytest.mark.parametrize("base", ["https://[erp", "https://erp.example:bad", "https://erp.example:65536"])
+def test_invalid_erp_destination_leaves_approval_exportable(desk, monkeypatch, base):
+    from backend import erp
+
+    client, _ = desk
+    monkeypatch.setenv("ERP_TENANT_ID", "acme")
+    monkeypatch.setenv("ERP_WORKSPACE_ID", "finance")
+    monkeypatch.setenv("ERP_BASE_URL", base)
+    with monkeypatch.context() as production:
+        production.setenv("AGENTOS_DEMO", "0")
+        assert erp.destination("acme", "finance") is None
+    path = "/api/vouchers/" + upload(client).json()["id"]
+    assert worker.process_next_voucher()
+    assert client.post(path + "/approve", headers=REVIEWER, json={"fields": FIELDS}).is_success
+    assert client.get(path + "/export", headers=REVIEWER).json()["fields"] == FIELDS
+    assert client.get(path + "/erp", headers=REVIEWER).json()["status"] == "idle"
+
+
+def test_external_erp_requires_production_mode(monkeypatch):
+    from backend import erp
+
+    monkeypatch.setenv("ERP_TENANT_ID", "acme")
+    monkeypatch.setenv("ERP_WORKSPACE_ID", "finance")
+    monkeypatch.setenv("ERP_BASE_URL", "https://erp.example/api")
+    monkeypatch.setenv("AGENTOS_DEMO", "1")
+    assert erp.destination("acme", "finance") is None
+    monkeypatch.setenv("AGENTOS_DEMO", "0")
+    assert erp.destination("acme", "finance") == "https://erp.example/api"
+
+
 def test_erp_reconciles_lost_ack_without_reposting(desk, monkeypatch):
     import json
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -170,8 +200,9 @@ def test_erp_reconciles_lost_ack_without_reposting(desk, monkeypatch):
         def do_PUT(self):
             payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert self.headers["Idempotency-Key"] == payload["voucher_id"]
+            assert "Authorization" not in self.headers
             assert self.path == "/vouchers/" + payload["voucher_id"]
-            ledger[self.path] = {**payload, "reference": "ERP-0001"}
+            ledger[self.path] = {**payload, "reference": "ERP-0001".ljust(300)}
             writes.append(self.path)
             self.send_error(503)  # Recorded remotely but the acknowledgement was lost.
 
@@ -190,6 +221,7 @@ def test_erp_reconciles_lost_ack_without_reposting(desk, monkeypatch):
             monkeypatch.setenv("ERP_BASE_URL", f"http://127.0.0.1:{gateway.server_port}")
             monkeypatch.setenv("ERP_WORKSPACE_ID", "finance")
             monkeypatch.setenv("ERP_TENANT_ID", "acme")
+            monkeypatch.setenv("ERP_TOKEN", "unused-in-demo")
             voucher_id = upload(client).json()["id"]
             path = "/api/vouchers/" + voucher_id
             erp = path + "/erp"
@@ -221,7 +253,7 @@ def test_erp_requires_definitive_absence_before_retry_and_honors_workspace(desk,
 
     client, sessions = desk
     monkeypatch.setattr(vouchers, "WorkerSessionLocal", sessions)
-    monkeypatch.setenv("ERP_BASE_URL", "https://erp.example")
+    monkeypatch.setenv("ERP_BASE_URL", "http://127.0.0.1:8080")
     monkeypatch.setenv("ERP_WORKSPACE_ID", "finance")
     monkeypatch.setenv("ERP_TENANT_ID", "other-tenant")
     voucher_id = upload(client).json()["id"]

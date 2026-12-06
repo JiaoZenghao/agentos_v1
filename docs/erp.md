@@ -1,6 +1,8 @@
 # 已审批单证的 ERP 回写
 
-为平台 API 和 Worker 配置相同的 `ERP_TENANT_ID`、`ERP_WORKSPACE_ID` 和 `ERP_BASE_URL`。每组进程绑定一个租户的一个工作区。Worker 使用可选的 `ERP_TOKEN` 发送 Bearer 凭据。服务端使用 HTTPS，本地测试可使用回环 HTTP。地址中不能包含凭据、查询参数或片段。Compose 或 Helm 部署时通过环境覆盖和 Secret 注入这些值。
+为平台 API 和 Worker 配置相同的 `ERP_TENANT_ID`、`ERP_WORKSPACE_ID` 和 `ERP_BASE_URL`。每组进程绑定一个租户的一个工作区。企业部署使用 HTTPS，并可通过 Worker 的 Secret 注入 `ERP_TOKEN` 进行 Bearer 认证。地址须具有合法端口且不得包含凭据、查询参数或片段。地址无效时仍可审批和导出，修正配置后由复核员发起回写。
+
+演示模式（含默认 Compose）仅连接 Worker 回环地址上的测试服务，可使用 HTTP 或 HTTPS。演示请求直接连接该服务，忽略系统代理和 `ERP_TOKEN`。
 
 在已配置的工作区，确认复核会在同一个数据库事务中保存审批快照并排队。既有单据或配置前审批的单据，需要复核员或管理员在单证详情中点击“回写已审批单据”。更换 ERP 地址后，已有投递仍绑定原地址，须先完成原系统对账。
 
