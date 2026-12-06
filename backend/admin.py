@@ -36,7 +36,7 @@ class ReleaseInput(BaseModel):
     prompt: str = Field(min_length=1, max_length=16000)
     model_alias: str = Field(min_length=1, max_length=128)
     tools: list[str] = Field(
-        default_factory=lambda: ["knowledge.search", "voucher.extract"], max_length=2
+        default_factory=lambda: ["knowledge.search", "voucher.extract"], max_length=4
     )
     knowledge_ids: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
         default_factory=list, max_length=256
@@ -72,9 +72,9 @@ def list_releases(ctx: Admin, session: Database):
 
 @router.post("/admin/releases", status_code=201)
 def publish(body: ReleaseInput, ctx: Admin, session: Database):
-    config = builtin_release()
+    registered = {*builtin_release()["tools"], "projects.list", "projects.tasks"}
     authorized_route(ctx, body.model_alias)
-    if set(body.tools) - set(config["tools"]) or len(body.tools) != len(set(body.tools)):
+    if set(body.tools) - registered or len(body.tools) != len(set(body.tools)):
         raise HTTPException(422, "Tools must be unique and registered")
     from .knowledge import check_library
 

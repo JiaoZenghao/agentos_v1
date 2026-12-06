@@ -172,6 +172,8 @@ function ReleaseForm({
           {[
             ["knowledge.search", "知识检索"],
             ["voucher.extract", "单证抽取"],
+            ["projects.list", "项目列表"],
+            ["projects.tasks", "项目任务查询"],
           ].map(([key, name]) => (
             <label key={key}>
               <input

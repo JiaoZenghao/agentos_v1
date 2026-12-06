@@ -26,6 +26,9 @@ x-platform: &platform
   DATABASE_URL: postgresql+psycopg://agentos_api:demo-api@db:5432/agentos
   RUNTIME_URL: http://runtime:8200
   OCR_LANG: chi_sim+eng
+  ERP_BASE_URL: "${ERP_BASE_URL:-}"
+  ERP_TENANT_ID: "${ERP_TENANT_ID:-}"
+  ERP_WORKSPACE_ID: "${ERP_WORKSPACE_ID:-}"
 x-start: &start
   migrate: {condition: service_completed_successfully}
   bucket: {condition: service_completed_successfully}

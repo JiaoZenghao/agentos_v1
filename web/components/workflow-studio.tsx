@@ -66,7 +66,9 @@ type Schedule = {
   id: string;
   workflow_id: string;
   input: string;
-  interval_minutes: number;
+  interval_minutes: number | null;
+  cron_expression: string | null;
+  timezone: string | null;
   next_at: string;
   enabled: boolean;
   last_run_id?: string;
@@ -154,6 +156,9 @@ export function WorkflowStudio({ api, me }: { api: Api; me: Me }) {
   const versions = useResource<Workflow[]>(api, "/api/workflows");
   const history = useResource<Run[]>(api, "/api/workflow-runs", 12000);
   const schedules = useResource<Schedule[]>(api, "/api/schedules", 15000);
+  const [timing, setTiming] = useState("interval");
+  const [cron, setCron] = useState("0 9 * * 1-5");
+  const [zone, setZone] = useState("Asia/Shanghai");
   const [intervalMinutes, setIntervalMinutes] = useState(60);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasNode>(
     template.nodes.map(asNode),
@@ -496,15 +501,35 @@ export function WorkflowStudio({ api, me }: { api: Api; me: Me }) {
         <h2>定时运行</h2>
         <div className="studio-bar">
           <label>
-            间隔（分钟）
-            <input
-              type="number"
-              min={1}
-              max={43200}
-              value={intervalMinutes || ""}
-              onChange={(e) => setIntervalMinutes(Number(e.target.value))}
-            />
+            调度方式
+            <select value={timing} onChange={(e) => setTiming(e.target.value)}>
+              <option value="interval">固定间隔</option>
+              <option value="cron">Cron 计划</option>
+            </select>
           </label>
+          {timing === "cron" ? (
+            <>
+              <label>
+                五段 Cron 表达式
+                <input value={cron} maxLength={120} onChange={(e) => setCron(e.target.value)} />
+              </label>
+              <label>
+                IANA 时区
+                <input value={zone} maxLength={100} onChange={(e) => setZone(e.target.value)} />
+              </label>
+            </>
+          ) : (
+            <label>
+              间隔（分钟）
+              <input
+                type="number"
+                min={1}
+                max={43200}
+                value={intervalMinutes || ""}
+                onChange={(e) => setIntervalMinutes(Number(e.target.value))}
+              />
+            </label>
+          )}
           <Button
             variant="secondary"
             disabled={
@@ -512,16 +537,18 @@ export function WorkflowStudio({ api, me }: { api: Api; me: Me }) {
               !version ||
               dirty ||
               !text.trim() ||
-              !Number.isInteger(intervalMinutes) ||
-              intervalMinutes < 1 ||
-              intervalMinutes > 43200
+              (timing === "cron"
+                ? !cron.trim() || !zone.trim()
+                : !Number.isInteger(intervalMinutes) || intervalMinutes < 1 || intervalMinutes > 43200)
             }
             onClick={() =>
               action(async () => {
                 await api.send("/api/schedules", {
                   workflow_id: version,
                   input: text,
-                  interval_minutes: intervalMinutes,
+                  ...(timing === "cron"
+                    ? { cron_expression: cron.trim(), timezone: zone.trim() }
+                    : { interval_minutes: intervalMinutes }),
                 });
                 schedules.refresh();
               })
@@ -537,7 +564,7 @@ export function WorkflowStudio({ api, me }: { api: Api; me: Me }) {
               {s.enabled
                 ? "下次 " + new Date(s.next_at).toLocaleString("zh-CN")
                 : "已暂停"}{" "}
-              · 每 {s.interval_minutes} 分钟
+              · {s.cron_expression ? `${s.cron_expression} (${s.timezone})` : `每 ${s.interval_minutes} 分钟`}
             </small>
             <Button
               variant="ghost"

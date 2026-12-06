@@ -228,6 +228,57 @@ function VoucherReview({ api, me, id }: { api: Api; me: Me; id: string }) {
           )}
         </form>
       )}
+      {r.status === "approved" && <ErpReceipt api={api} path={path} me={me} />}
+    </section>
+  );
+}
+
+const erpLabels = {
+  idle: "尚未回写",
+  queued: "等待回写",
+  checking: "等待对账",
+  processing: "正在连接 ERP",
+  unknown: "等待确认 ERP 处理结果",
+  mismatch: "ERP 记录与审批字段不一致",
+  absent: "对账未找到此单据，可重新回写",
+  delivered: "回写成功",
+};
+type ErpState = { status: keyof typeof erpLabels; reference: string | null; configured: boolean };
+
+function ErpReceipt({ api, path, me }: { api: Api; path: string; me: Me }) {
+  const receipt = useResource<ErpState>(api, path + "/erp", 3500);
+  const [busy, wait] = useState(false);
+  const [error, report] = useState("");
+  const data = receipt.data;
+  const action = data && ["idle", "absent"].includes(data.status) ? "send" : "reconcile";
+  async function submit() {
+    wait(true);
+    report("");
+    try {
+      await api.send(path + "/erp/" + action, {});
+      receipt.refresh();
+    } catch (err) {
+      report(message(err));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <section>
+      <h3>ERP 回写</h3>
+      <Notice text={error || receipt.error} />
+      {data && (
+        <>
+          <p>{erpLabels[data.status]}　{data.reference}</p>
+          {!data.configured && <p>此工作区尚未连接对应的 ERP。</p>}
+          {data.configured && ["reviewer", "admin"].includes(me.role)
+            && ["idle", "absent", "unknown", "mismatch"].includes(data.status) && (
+            <Button variant="secondary" disabled={busy} onClick={submit}>
+              {action === "send" ? "回写已审批单据" : "查询 ERP 并对账"}
+            </Button>
+          )}
+        </>
+      )}
     </section>
   );
 }

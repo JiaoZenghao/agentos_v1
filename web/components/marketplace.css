@@ -1,0 +1,24 @@
+.marketplace-list {
+  display: grid;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+.marketplace-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+.marketplace-item div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.marketplace-item h3,
+.marketplace-item p {
+  margin: 0 0 6px;
+}
+.marketplace-item small {
+  color: var(--muted);
+}

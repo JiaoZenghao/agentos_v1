@@ -15,7 +15,7 @@ from backend.platform_core import Context, PlatformRun, WorkerSessionLocal, audi
 from backend.runtime_client import extract_voucher
 from backend.storage import read_object
 from backend.telemetry import job_span, start_worker_metrics
-from backend.vouchers import Voucher, VoucherFields, validation_issues
+from backend.vouchers import Voucher, VoucherFields, process_next_erp, validation_issues
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 3
@@ -203,7 +203,7 @@ def main():
 
     while True:
         active = False
-        for poll in (process_next_voucher, process_next_index, process_next_schedule):
+        for poll in (process_next_voucher, process_next_index, process_next_schedule, process_next_erp):
             try:
                 active |= poll()
             except Exception:

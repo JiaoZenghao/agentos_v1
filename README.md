@@ -4,7 +4,7 @@
 
 ## 在 Codex Cloud 开发
 
-使用当前项目的 checkout。Cloud 镜像需要 Python 3.12、uv、Node.js 26.x、npm、curl 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
+使用当前项目的 checkout。Cloud 镜像需要 Python 3.12、uv、Node.js 26.x、npm、curl、FFmpeg 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
 
 ```sh
 cd /workspace/agentos_v1
@@ -63,3 +63,12 @@ NEXT_DIST_DIR=.next-build NEXT_TELEMETRY_DISABLED=1 npm --prefix web run build
 在 **项目协作** 创建工作区共享项目并拆分任务。成员可认领任务，再更新进度或释放；管理员可协助更新状态。并发修改时，工作台会读取较新的任务版本。
 
 GitHub Actions 在提交和拉取请求时运行 Python 测试、数据库迁移检查、TypeScript 检查与 Next.js 生产构建。独立的 Compose 作业使用 PostgreSQL、Redis 与 S3 兼容存储执行 HTTP 冒烟和数据库权限验证。
+
+## 内部试点
+
+- **实验分析**：上传包含列名的 UTF-8 CSV，查看各列的数字、文本和缺失值计数，以及数值的最小值、平均值和最大值。下载 JSON 后可作为实验报告发布。
+- **分镜视频**：按镜头分行输入脚本，生成带镜头文字的 MP4，在工作台播放或下载。渲染使用本地 FFmpeg。
+- **工作区市场**：管理员按名称和版本发布文件，当前工作区成员可下载。可用实验报告或分镜视频验证从制作到分发的流程。
+- **流程画布**：计划支持固定间隔或带 IANA 时区的五段 Cron。例如工作日上海时间 09:00 使用 `0 9 * * 1-5` 和 `Asia/Shanghai`。
+- **平台管理**：管理员可按发布版本开放项目列表与项目任务查询工具。参阅[受管 MCP](docs/mcp.md)。
+- **单证复核**：配置企业接口后，审批会触发后台投递。详情页提供外部单号、对账和重试入口。参阅[ERP 回写协议](docs/erp.md)。

@@ -8,9 +8,11 @@ from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from . import platform_core as core
+from . import projects
 from .knowledge import check_library
 from .retrieval import retrieve
 
@@ -32,6 +34,31 @@ SEARCH = types.Tool(
 )
 
 
+class ProjectPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    limit: int = Field(default=20, ge=1, le=100)
+    offset: int = Field(default=0, ge=0, le=1_000_000)
+
+
+class ProjectTasks(ProjectPage):
+    project_id: str = Field(min_length=1, max_length=36)
+
+
+PROJECTS = types.Tool(
+    name="projects.list",
+    description="分页列出当前工作区的共享项目。",
+    inputSchema=ProjectPage.model_json_schema(),
+    annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+)
+TASKS = types.Tool(
+    name="projects.tasks",
+    description="分页列出当前工作区指定项目中的任务及其进度。",
+    inputSchema=ProjectTasks.model_json_schema(),
+    annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+)
+MANAGED = (SEARCH, PROJECTS, TASKS)
+
+
 def listed(ctx):
     with core.SessionLocal() as session:
         core.scope_session(session, ctx)
@@ -40,7 +67,7 @@ def listed(ctx):
             return [SEARCH]
         release = session.get(core.Release, policy.active_id)
         if release and release.workspace_id == ctx.workspace_id and release.tenant_id == ctx.tenant_id:
-            return [SEARCH] if TOOL_NAME in release.tools else []
+            return [tool for tool in MANAGED if tool.name in release.tools]
         return []
 
 
@@ -69,6 +96,30 @@ def search(ctx, args):
         return {"run_id": run.id, "citations": citations}
 
 
+def read_projects(ctx, name, args):
+    with core.SessionLocal() as session:
+        core.scope_session(session, ctx)
+        run = core.begin_run(session, ctx, "mcp")
+        if name not in run.tools:
+            raise HTTPException(403, "当前发布版本未允许此工具")
+        if name == TASKS.name:
+            projects.get_project(session, ctx, args.project_id)
+            model, view = projects.Task, projects.TaskView
+            query = select(model).where(model.project_id == args.project_id)
+        else:
+            model, view = projects.Project, projects.ProjectView
+            query = select(model)
+        rows = session.scalars(
+            query.where(*core.scope(model, ctx)).order_by(model.created_at.desc(), model.id)
+            .offset(args.offset).limit(args.limit)
+        )
+        items = [view.model_validate(row).model_dump(mode="json") for row in rows]
+        core.finish_run(session, run, "completed")
+        core.audit(session, ctx, f"mcp.{name}.completed", run.id)
+        session.commit()
+        return {"run_id": run.id, "items": items}
+
+
 class MCPResponse(Response):
     """The SDK owns the wire response, including request size and protocol checks."""
 
@@ -85,14 +136,17 @@ class MCPResponse(Response):
 
         @server.call_tool()
         async def call_tool(name, arguments):
-            if name != TOOL_NAME:
+            if name not in {tool.name for tool in MANAGED}:
                 raise ValueError("该工具未注册")
             try:
-                return await run_in_threadpool(search, self.ctx, SearchArgs.model_validate(arguments))
+                if name == TOOL_NAME:
+                    return await run_in_threadpool(search, self.ctx, SearchArgs.model_validate(arguments))
+                schema = ProjectTasks if name == TASKS.name else ProjectPage
+                return await run_in_threadpool(read_projects, self.ctx, name, schema.model_validate(arguments))
             except HTTPException as error:
                 raise ValueError(f"{error.status_code} · {error.detail}") from None
             except Exception:
-                raise ValueError("知识库检索暂时不可用") from None
+                raise ValueError("工具调用暂时不可用") from None
 
         hosts = os.getenv("MCP_ALLOWED_HOSTS", "127.0.0.1,127.0.0.1:*,localhost,localhost:*,api:8100")
         origins = os.getenv("MCP_ALLOWED_ORIGINS", "")

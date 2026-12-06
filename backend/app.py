@@ -2,13 +2,16 @@ from fastapi import Depends, FastAPI, HTTPException
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import admin, knowledge, mcp_service, notebooks, projects, schedules, vouchers, workflows
+from . import admin, experiments, knowledge, marketplace, mcp_service, notebooks, projects, schedules, storyboards, vouchers, workflows
 from .telemetry import configure_api
 from .platform_core import Context, PlatformRun, SessionLocal, account_workspaces, context
 
 app = FastAPI(title="企业 AgentOS", version="1.0")
 for router in (
     admin.router,
+    experiments.router,
+    marketplace.router,
+    storyboards.router,
     knowledge.router,
     mcp_service.router,
     notebooks.router,

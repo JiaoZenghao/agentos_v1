@@ -137,6 +137,28 @@ def smoke(client):
     assert call("GET", project_route).json()["tasks"][0]["assignee_id"] == "reviewer"
     print("PASS  项目与任务协作、重复提交、部门隔离、认领与状态更新")
 
+    report = call(
+        "POST", "experiments/analyze",
+        files={"file": ("trial.csv", b"trial,voltage\na,2\nb,4\n", "text/csv")},
+    )
+    assert report.json()["columns"][1]["mean"] == 3
+    publish = {
+        "data": {"name": f"实验报告 {case}", "version": "1.0"},
+        "files": {"file": ("report.json", report.content, "application/json")},
+    }
+    release = call("POST", "marketplace", "admin", expected=201, **publish).json()
+    assert call("POST", "marketplace", "admin", **publish).json()["id"] == release["id"]
+    call(
+        "POST", "marketplace", "admin", expected=409, data=publish["data"],
+        files={"file": ("report.json", b"changed", "application/json")},
+    )
+    path = f"marketplace/{release['id']}/download"
+    assert call("GET", path).content == report.content
+    call("GET", path, "bob", expected=404)
+    movie = call("POST", "storyboards/render", json={"scenes": ["远景：列车进站", "近景：站牌"], "seconds_per_scene": 1})
+    assert movie.headers["content-type"] == "video/mp4" and movie.content[4:8] == b"ftyp"
+    print("PASS  实验分析、工作区发布与下载、跨租户隔离、分镜视频生成")
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

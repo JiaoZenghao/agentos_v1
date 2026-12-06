@@ -111,3 +111,13 @@ kubectl -n agentos get scheduledbackup,backup
 | Redis 主节点退出 | 通过 Sentinel 查看新主，验证跨副本续流、取消及事件过期后查询最终状态 |
 | 单宿主机断电 | 从断电到首次成功新请求计时，目标 5 分钟内；检查剩余容量与隐私权限 |
 | 整机房失去 | 计量独立恢复演练的 RPO、RTO，目标分别为 15 分钟和 4 小时；保存真实演练记录 |
+
+## 通过 Actions 部署和回滚
+
+在 GitHub 为 `staging` 和 `production` 建立独立 Environment，限定部署分支为 `main`，为生产配置审批人。按当前套餐可用的保护能力选择审批机制；无法落实生产审批时，只在 staging 配置凭据。每个环境保存专用 Secret `AGENTOS_KUBECONFIG`（原始 kubeconfig YAML），变量 `AGENTOS_NAMESPACE` 和 `AGENTOS_SITE_VALUES`（站点 Helm values YAML，业务凭据引用集群 Secret）。预先建立命名空间。为工作流配置标签为 `agentos-deploy` 的专用临时 Linux runner，允许它访问相应集群和私有镜像仓库，安装 Bash、Git、GH CLI、jq、Docker Buildx 和 Helm 3，并为 Buildx 配置只读镜像认证。
+
+1. 通过 AgentOS release 工作流发布稳定版本。依照发布记录校验 SHA256SUMS，将两个已测试镜像归档导入企业仓库并推送，记录各自的 linux/amd64 单平台 manifest digest。部署前确认迁移向后兼容、备份可恢复。
+2. 从 main 手动运行 **AgentOS deployment**，选择环境与 `deploy`，填写版本号和两个 `registry/repository@sha256:…`。作业读取该版本的 Chart，核对 Release manifest、提交和注册表镜像配置摘要，再执行 Helm。已存在的发布在升级失败时由 Helm 自动回滚；首次安装失败会清理安装资源。通过上节的集群检查和业务验证确认部署。
+3. 手动恢复时，用 `helm history agentos -n <namespace>` 查找之前成功部署的版本。选择相同环境和 `rollback`，填写状态为 superseded 的正整数 revision。作业等待资源就绪并将 Helm 的结果作为工作流结果。同一环境的操作串行执行。回滚恢复该 revision 的应用清单和镜像；数据库和外部写入依照备份恢复计划单独处理。
+
+回滚到仅支持间隔计划的版本时，保留数据库在已升级的 schema。旧 worker 继续处理间隔计划，Cron 计划保存在独立的队列表中并暂停执行。重新部署支持 Cron 的版本后，worker 会处理每个启用计划的一个已到期时段，再按其时区计算下一次执行时间。若要降级数据库，须先停止所有调度写入并备份；跨过首次支持 Cron 的迁移前，将现有 Cron 计划显式转换为业务确认的间隔计划。

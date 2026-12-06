@@ -9,6 +9,7 @@ if [[ ! -x .venv/bin/python ]]; then
 fi
 uv pip install --python .venv/bin/python -r requirements-dev.txt
 command -v tesseract >/dev/null
+command -v ffmpeg >/dev/null || { echo "Install FFmpeg with libx264 for storyboard rendering." >&2; exit 1; }
 base=https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd
 for lang in chi_sim eng; do
   case "$lang" in
