@@ -37,6 +37,22 @@ def test_recurring_slot_idempotency_and_membership_revocation(tmp_path, monkeypa
         )
         assert res.status_code == 201, res.text
         sid = res.json()["id"]
+        cron = {"workflow_id": version, "input": "日报", "cron_expression": "0 9 * * 1-5", "timezone": "Asia/Shanghai"}
+        for invalid in ({"interval_minutes": 5}, {"timezone": "Mars/Base"}, {"cron_expression": "0 0 31 2 *"}):
+            assert client.post("/schedules", headers=alice, json={**cron, **invalid}).status_code == 422
+        created = client.post("/schedules", headers=alice, json=cron)
+        assert created.status_code == 201 and created.json()["interval_minutes"] is None
+        cron_id = created.json()["id"]
+        with factory.begin() as session:
+            session.get(schedules.Schedule, cron_id).next_at = int(time.time()) - 1
+        assert schedules.process_next_schedule()
+        with factory.begin() as session:
+            scheduled = session.get(schedules.Schedule, cron_id)
+            assert scheduled.last_run_id and scheduled.next_at > time.time()
+        client.patch("/schedules/" + cron_id, headers=alice, json={"enabled": False}).raise_for_status()
+        resumed = client.patch("/schedules/" + cron_id, headers=alice, json={"enabled": True})
+        assert resumed.json()["timezone"] == cron["timezone"]
+
         assert client.get("/schedules", headers=bob).json() == []
         assert client.patch("/schedules/" + sid, headers=bob, json={"enabled": False}).status_code == 404
         assert not schedules.process_next_schedule()
@@ -44,7 +60,7 @@ def test_recurring_slot_idempotency_and_membership_revocation(tmp_path, monkeypa
         with factory.begin() as session:
             session.get(schedules.Schedule, sid).next_at = due
         assert schedules.process_next_schedule()
-        item = client.get("/schedules", headers=alice).json()[0]
+        item = next(row for row in client.get("/schedules", headers=alice).json() if row["id"] == sid)
         assert item["last_run_id"] and not item["last_error"]
         assert (
             client.get("/workflow-runs/" + item["last_run_id"], headers=alice).json()["status"]
@@ -54,7 +70,7 @@ def test_recurring_slot_idempotency_and_membership_revocation(tmp_path, monkeypa
             session.get(schedules.Schedule, sid).next_at = due
         assert schedules.process_next_schedule()
         with factory.begin() as session:
-            assert session.scalar(select(func.count()).select_from(core.PlatformRun)) == 1
+            assert session.scalar(select(func.count()).select_from(core.PlatformRun)) == 2
             session.get(schedules.Schedule, sid).next_at = due + 1
         assert not client.patch("/schedules/" + sid, headers=alice, json={"enabled": False}).json()[
             "enabled"
@@ -68,4 +84,19 @@ def test_recurring_slot_idempotency_and_membership_revocation(tmp_path, monkeypa
         with factory() as session:
             row = session.get(schedules.Schedule, sid)
             assert not row.enabled and "成员资格" in row.last_error
-            assert session.scalar(select(func.count()).select_from(core.PlatformRun)) == 1
+            assert session.scalar(select(func.count()).select_from(core.PlatformRun)) == 2
+
+
+def test_cron_weekdays_timezone_and_dst():
+    from datetime import datetime
+
+    def epoch(value):
+        return int(datetime.fromisoformat(value).timestamp())
+
+    # US daylight saving starts on the Sunday between these two weekdays.
+    assert schedules.next_due(None, "0 9 * * 1-5", "America/New_York", epoch("2026-03-06T14:00:00Z")) == epoch(
+        "2026-03-09T13:00:00Z"
+    )
+    assert schedules.next_due(None, "0 9 * * 1-5", "Asia/Shanghai", epoch("2026-03-06T01:00:00Z")) == epoch(
+        "2026-03-09T01:00:00Z"
+    )

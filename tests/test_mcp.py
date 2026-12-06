@@ -9,7 +9,7 @@ from mcp.client.streamable_http import streamable_http_client
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from backend import admin, indexing, knowledge, mcp_service, platform_core as core
+from backend import admin, indexing, knowledge, mcp_service, projects, platform_core as core
 
 
 @pytest.fixture
@@ -26,7 +26,7 @@ def platform(tmp_path, monkeypatch):
     for key in ("EMBEDDING_BASE_URL", "RERANK_URL", "MODEL_CATALOG_JSON", "WORKSPACE_MODEL_POLICY_JSON"):
         monkeypatch.delenv(key, raising=False)
     app = FastAPI()
-    for router in [admin.router, knowledge.router, mcp_service.router]:
+    for router in [admin.router, knowledge.router, mcp_service.router, projects.router]:
         app.include_router(router, prefix="/api")
     yield app, sessions
     engine.dispose()
@@ -36,14 +36,14 @@ def bearer(identity):
     return {"Authorization": f"Bearer dev-{identity}"}
 
 
-async def use_tool(app, who, query="报销标准"):
+async def use_tool(app, who, name="knowledge.search", arguments=None):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), headers=bearer(who)) as http:
         async with streamable_http_client("http://testserver/api/mcp", http_client=http) as (rx, tx, _):
             async with ClientSession(rx, tx) as client:
                 initialized = await client.initialize()
                 assert initialized.serverInfo.name == "enterprise-agentos"
                 tools = await client.list_tools()
-                result = await client.call_tool("knowledge.search", {"query": query})
+                result = await client.call_tool(name, {"query": "报销标准"} if arguments is None else arguments)
                 return [tool.name for tool in tools.tools], result
 
 
@@ -101,3 +101,31 @@ def test_no_session_and_origin_bypass(platform):
             ).status_code
             == 403
         )
+
+
+def test_managed_project_tools_release_paging_and_scope(platform):
+    app, sessions = platform
+    with TestClient(app) as http:
+        mine = http.post("/api/projects", headers=bearer("alice"), json={"name": "共享"}).json()["id"]
+        http.post(f"/api/projects/{mine}/tasks", headers=bearer("alice"), json={"title": "审阅"}).raise_for_status()
+        other = http.post("/api/projects", headers=bearer("bob"), json={"name": "隔离"}).json()["id"]
+        tools = ["projects.list", "projects.tasks"]
+        release = {"model_alias": "default", "prompt": "协作", "tools": tools}
+        http.post("/api/admin/releases", headers=bearer("admin"), json=release).raise_for_status()
+        names, listed = asyncio.run(use_tool(app, "reviewer", tools[0], {"limit": 1}))
+        assert names == tools
+        assert [row["id"] for row in listed.structuredContent["items"]] == [mine]
+        _, empty = asyncio.run(use_tool(app, "alice", tools[0], {"offset": 1}))
+        assert empty.structuredContent["items"] == []
+        _, tasks = asyncio.run(use_tool(app, "alice", tools[1], {"project_id": mine}))
+        assert [row["title"] for row in tasks.structuredContent["items"]] == ["审阅"]
+        _, hidden = asyncio.run(use_tool(app, "alice", tools[1], {"project_id": other}))
+        assert hidden.isError and "404" in hidden.content[0].text
+        http.post("/api/admin/releases", headers=bearer("admin"), json={**release, "tools": []}).raise_for_status()
+        names, rejected = asyncio.run(use_tool(app, "alice", tools[1], {"project_id": mine}))
+        assert names == [] and rejected.isError and "403" in rejected.content[0].text
+        with sessions() as session:
+            actions = session.scalars(
+                select(core.AuditEntry.action).where(core.AuditEntry.resource == tasks.structuredContent["run_id"])
+            ).all()
+            assert "mcp.projects.tasks.completed" in actions

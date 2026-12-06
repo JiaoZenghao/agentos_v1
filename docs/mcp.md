@@ -1,4 +1,4 @@
-# 通过 MCP 检索知识库
+# 通过 MCP 检索知识库与查询项目
 
 企业 Agent 客户端通过平台的 `POST /api/mcp` 使用 Streamable HTTP。工具 `knowledge.search` 返回当前发布版本、知识库及文档权限共同允许的证据。客户端可以回到平台凭相同用户身份下载引用原件。单次成功调用占用一次工作区运行配额，其运行 ID 可用于查询审计。接口使用官方 Python MCP SDK 1.30.0。
 
@@ -31,3 +31,12 @@ asyncio.run(main())
 ```
 
 可选参数 `knowledge_id` 进一步限定到可见知识库。多工作区成员可在请求头 `X-Workspace-Id` 指定已加入的工作区。管理员在发布版本中移除 `knowledge.search` 后，工具列表和实际调用都立即使用新的限制。接口只实现静态注册的只读工具，当前不接受自定义工具地址或凭据。
+
+
+管理员可在「平台管理」的允许工具中勾选并发布 `projects.list` 和 `projects.tasks`。前者列出当前工作区的共享项目，后者需要参数 `project_id`，返回该项目的任务、认领人和进度。两个工具均支持 `limit`（1 至 100，默认 20）与 `offset` 分页。成功响应包含 `items` 和审计关联字段 `run_id`。已有发布版本继续使用各自的工具白名单。
+
+```python
+page = await client.call_tool("projects.list", {"limit": 10})
+project = page.structuredContent["items"][0]
+tasks = await client.call_tool("projects.tasks", {"project_id": project["id"]})
+```
