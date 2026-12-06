@@ -1,0 +1,91 @@
+name: AgentOS deployment
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Protected GitHub environment
+        required: true
+        type: choice
+        options: [staging, production]
+      action:
+        description: Helm operation
+        required: true
+        type: choice
+        options: [deploy, rollback]
+      version:
+        description: Published stable version for deployment (e.g. 1.2.3)
+        type: string
+      platform_image:
+        description: Promoted platform image (registry/repo@sha256 digest)
+        type: string
+      web_image:
+        description: Promoted web image (registry/repo@sha256 digest)
+        type: string
+      revision:
+        description: Previously deployed Helm revision for rollback
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentos-deploy-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check dispatch target and inputs
+        env:
+          TARGET: ${{ inputs.target }}
+          ACTION: ${{ inputs.action }}
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main && "$TARGET" =~ ^(staging|production)$ ]]
+          case "$ACTION" in
+            deploy) [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ;;
+            rollback) [[ "$REVISION" =~ ^[1-9][0-9]*$ ]] ;;
+            *) exit 1 ;;
+          esac
+
+  apply:
+    needs: validate
+    environment: ${{ inputs.target }}
+    runs-on: [self-hosted, agentos-deploy]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Check out chart for published version
+        if: inputs.action == 'deploy'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+          ref: refs/tags/v${{ inputs.version }}
+          path: release
+          sparse-checkout: deploy/helm/agentos
+      - name: Apply requested Helm operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAMESPACE: ${{ vars.AGENTOS_NAMESPACE }}
+          CLUSTER_CONFIG: ${{ secrets.AGENTOS_KUBECONFIG }}
+          SITE_VALUES: ${{ vars.AGENTOS_SITE_VALUES }}
+          ACTION: ${{ inputs.action }}
+          REVISION: ${{ inputs.revision }}
+          VERSION: ${{ inputs.version }}
+          PLATFORM_IMAGE: ${{ inputs.platform_image }}
+          WEB_IMAGE: ${{ inputs.web_image }}
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d "$RUNNER_TEMP/agentos.XXXXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          export KUBECONFIG="$dir/kubeconfig" SITE_VALUES_FILE="$dir/values.yaml"
+          printf '%s\n' "${CLUSTER_CONFIG:?Configure AGENTOS_KUBECONFIG for this environment}" > "$KUBECONFIG"
+          printf '%s\n' "$SITE_VALUES" > "$SITE_VALUES_FILE"
+          unset CLUSTER_CONFIG SITE_VALUES
+          scripts/deploy-agentos.sh
