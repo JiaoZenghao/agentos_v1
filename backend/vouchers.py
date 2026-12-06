@@ -1,6 +1,7 @@
 """Department voucher intake, human review, and immutable export receipts."""
 
 import json
+import os
 import re
 import time
 from datetime import date, datetime, timezone
@@ -17,8 +18,9 @@ from sqlalchemy import BigInteger, Integer, JSON, String, UniqueConstraint, sele
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
+from backend import erp
 from backend.parsing import EXTENSIONS
-from backend.platform_core import Base, Context, audit, begin_run, context, db
+from backend.platform_core import Base, Context, WorkerSessionLocal, audit, begin_run, context, db, scope
 from backend.storage import object_key, put_object, read_object, read_upload
 
 router = APIRouter(prefix="/vouchers", tags=["vouchers"])
@@ -54,6 +56,11 @@ class VoucherExport(Base):
     tenant_id: Mapped[str] = mapped_column(String(128))
     workspace_id: Mapped[str] = mapped_column(String(128))
     payload: Mapped[dict] = mapped_column(JSON)
+    erp_status: Mapped[str] = mapped_column(String(16), server_default="idle", index=True)
+    erp_destination: Mapped[str | None] = mapped_column(String(2000))
+    erp_reference: Mapped[str | None] = mapped_column(String(255))
+    erp_token: Mapped[str | None] = mapped_column(String(36))
+    erp_busy_until: Mapped[int] = mapped_column(BigInteger, server_default="0")
 
 
 class VoucherFields(BaseModel):
@@ -222,8 +229,11 @@ def approve(voucher_id: str, review: Review, ctx: Identity, session: Database):
         if item.status == "approved" and item.fields == fields:
             return _view(item)
         raise HTTPException(409, "单证状态或已确认字段发生变化")
+    target = erp.destination(ctx.tenant_id, ctx.workspace_id)
     session.add(
         VoucherExport(
+            erp_destination=target,
+            erp_status="queued" if target else "idle",
             voucher_id=item.id,
             tenant_id=ctx.tenant_id,
             workspace_id=ctx.workspace_id,
@@ -259,3 +269,113 @@ def export(voucher_id: str, ctx: Identity, session: Database):
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{item.id}.json"'},
     )
+
+
+def _erp_receipt(session: Session, ctx: Context, voucher_id: str) -> VoucherExport:
+    receipt = session.scalar(
+        select(VoucherExport).where(*scope(VoucherExport, ctx), VoucherExport.voucher_id == voucher_id)
+    )
+    if receipt is None:
+        _get(session, ctx, voucher_id)
+        raise HTTPException(409, "请先确认复核")
+    return receipt
+
+
+def _erp_view(receipt: VoucherExport, ctx: Context) -> dict:
+    target = erp.destination(ctx.tenant_id, ctx.workspace_id)
+    return {
+        "status": "processing" if receipt.erp_busy_until > int(time.time()) else receipt.erp_status,
+        "reference": receipt.erp_reference,
+        "configured": bool(target and receipt.erp_destination in (None, target)),
+    }
+
+
+@router.get("/{voucher_id}/erp")
+def erp_status(voucher_id: str, ctx: Identity, session: Database):
+    return _erp_view(_erp_receipt(session, ctx, voucher_id), ctx)
+
+
+@router.post("/{voucher_id}/erp/{action}", status_code=202)
+def request_erp(voucher_id: str, action: str, ctx: Identity, session: Database):
+    if ctx.role not in {"admin", "reviewer"}:
+        raise HTTPException(403, "需要复核权限")
+    receipt = _erp_receipt(session, ctx, voucher_id)
+    if not _erp_view(receipt, ctx)["configured"]:
+        raise HTTPException(409, "请检查此工作区的 ERP 连接配置")
+    if action not in ("send", "reconcile"):
+        raise HTTPException(404)
+    allowed = ("idle", "absent") if action == "send" else ("unknown", "mismatch")
+    status = "queued" if action == "send" else "checking"
+    changed = session.execute(
+        update(VoucherExport)
+        .where(
+            *scope(VoucherExport, ctx),
+            VoucherExport.voucher_id == voucher_id,
+            VoucherExport.erp_status.in_(allowed),
+            VoucherExport.erp_busy_until <= int(time.time()),
+        )
+        .values(erp_status=status, erp_destination=erp.destination(ctx.tenant_id, ctx.workspace_id))
+    )
+    if changed.rowcount:
+        audit(session, ctx, "erp." + action, voucher_id)
+    session.commit()
+    session.refresh(receipt)
+    if not changed.rowcount and receipt.erp_status not in (status, "delivered"):
+        raise HTTPException(409, "回写状态已变化，请刷新后重试")
+    return _erp_view(receipt, ctx)
+
+
+def process_next_erp() -> bool:
+    """Commit uncertainty before I/O so a worker crash always permits reconciliation."""
+    tenant, workspace = os.getenv("ERP_TENANT_ID"), os.getenv("ERP_WORKSPACE_ID")
+    target = erp.destination(tenant, workspace) if tenant and workspace else None
+    if target is None:
+        return False
+    token = str(uuid4())
+    with WorkerSessionLocal.begin() as session:
+        receipt = session.scalar(
+            select(VoucherExport)
+            .where(
+                VoucherExport.tenant_id == tenant,
+                VoucherExport.workspace_id == workspace,
+                VoucherExport.erp_destination == target,
+                VoucherExport.erp_status.in_(("queued", "checking")),
+            )
+            .order_by(VoucherExport.voucher_id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+        )
+        if receipt is None:
+            return False
+        voucher_id, status = receipt.voucher_id, receipt.erp_status
+        payload = receipt.payload
+        ctx = Context(
+            tenant_id=receipt.tenant_id,
+            workspace_id=receipt.workspace_id,
+            user_id="erp-worker",
+            role="member",
+        )
+        claim = session.execute(
+            update(VoucherExport)
+            .where(
+                VoucherExport.voucher_id == voucher_id,
+                VoucherExport.erp_status == status,
+            )
+            .values(erp_status="unknown", erp_token=token, erp_busy_until=int(time.time()) + 60)
+        )
+        if not claim.rowcount:
+            return False
+    result, reference = erp.exchange(target, payload, reconcile=status == "checking")
+    with WorkerSessionLocal.begin() as session:
+        changed = session.execute(
+            update(VoucherExport)
+            .where(
+                VoucherExport.voucher_id == voucher_id,
+                VoucherExport.erp_status == "unknown",
+                VoucherExport.erp_token == token,
+            )
+            .values(erp_status=result, erp_token=None, erp_reference=reference, erp_busy_until=0)
+        )
+        if changed.rowcount:
+            audit(session, ctx, "erp." + result, voucher_id)
+    return True

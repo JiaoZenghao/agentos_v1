@@ -153,3 +153,111 @@ def test_published_tool_policy_rejects_before_storing_or_charging(desk, tmp_path
         for model in (Voucher, PlatformRun, MonthlyUsage):
             assert session.scalar(select(func.count()).select_from(model)) == 0
     assert not (tmp_path / "objects").exists()
+
+
+def test_erp_reconciles_lost_ack_without_reposting(desk, monkeypatch):
+    import json
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    from backend import vouchers
+
+    client, sessions = desk
+    monkeypatch.setattr(vouchers, "WorkerSessionLocal", sessions)
+    ledger = {}
+    writes = []
+    class Gateway(BaseHTTPRequestHandler):
+        def do_PUT(self):
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            assert self.headers["Idempotency-Key"] == payload["voucher_id"]
+            assert self.path == "/vouchers/" + payload["voucher_id"]
+            ledger[self.path] = {**payload, "reference": "ERP-0001"}
+            writes.append(self.path)
+            self.send_error(503)  # Recorded remotely but the acknowledgement was lost.
+
+        def do_GET(self):
+            if self.path not in ledger:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(ledger[self.path]).encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Gateway) as gateway:
+        thread = Thread(target=gateway.serve_forever, daemon=True)
+        thread.start()
+        try:
+            monkeypatch.setenv("ERP_BASE_URL", f"http://127.0.0.1:{gateway.server_port}")
+            monkeypatch.setenv("ERP_WORKSPACE_ID", "finance")
+            monkeypatch.setenv("ERP_TENANT_ID", "acme")
+            voucher_id = upload(client).json()["id"]
+            path = "/api/vouchers/" + voucher_id
+            erp = path + "/erp"
+            assert client.post(erp + "/send", headers=REVIEWER).status_code == 409
+            assert worker.process_next_voucher()
+            assert client.post(path + "/approve", headers=REVIEWER, json={"fields": FIELDS}).is_success
+            assert client.get(erp, headers=REVIEWER).json()["status"] == "queued"
+            assert client.get(erp, headers=BOB).status_code == 404
+            assert client.post(erp + "/send", headers=ALICE).status_code == 403
+            assert vouchers.process_next_erp()
+            assert client.get(erp, headers=REVIEWER).json()["status"] == "unknown"
+            assert client.post(erp + "/send", headers=REVIEWER).status_code == 409
+            assert client.post(erp + "/reconcile", headers=REVIEWER).status_code == 202
+            assert vouchers.process_next_erp()
+            assert client.get(erp, headers=ALICE).json() == {
+                "status": "delivered",
+                "reference": "ERP-0001",
+                "configured": True,
+            }
+            assert not vouchers.process_next_erp()
+            assert writes == ["/vouchers/" + voucher_id]
+        finally:
+            gateway.shutdown()
+            thread.join()
+
+
+def test_erp_requires_definitive_absence_before_retry_and_honors_workspace(desk, monkeypatch):
+    from backend import erp, vouchers
+
+    client, sessions = desk
+    monkeypatch.setattr(vouchers, "WorkerSessionLocal", sessions)
+    monkeypatch.setenv("ERP_BASE_URL", "https://erp.example")
+    monkeypatch.setenv("ERP_WORKSPACE_ID", "finance")
+    monkeypatch.setenv("ERP_TENANT_ID", "other-tenant")
+    voucher_id = upload(client).json()["id"]
+    path = "/api/vouchers/" + voucher_id
+    route = path + "/erp"
+    assert worker.process_next_voucher()
+    assert client.post(path + "/approve", headers=REVIEWER, json={"fields": FIELDS}).is_success
+    assert client.get(route, headers=REVIEWER).json() == {
+        "configured": False,
+        "reference": None,
+        "status": "idle",
+    }
+    assert client.post(route + "/send", headers=REVIEWER).status_code == 409
+    assert not vouchers.process_next_erp()
+
+    monkeypatch.setenv("ERP_TENANT_ID", "acme")
+    results = iter([(False, "unknown"), (True, "mismatch"), (True, "absent"), (False, "delivered")])
+
+    def exchange(base, payload, reconcile):
+        expected, result = next(results)
+        assert expected == reconcile
+        assert payload["voucher_id"] == voucher_id
+        # Other clients cannot start reconciliation while the worker is waiting for ERP.
+        assert client.post(route + "/reconcile", headers=REVIEWER).status_code == 409
+        return result, "100" if result == "delivered" else None
+
+    monkeypatch.setattr(erp, "exchange", exchange)
+    for action, result in (
+        ("send", "unknown"),
+        ("reconcile", "mismatch"),
+        ("reconcile", "absent"),
+        ("send", "delivered"),
+    ):
+        assert client.post(route + "/" + action, headers=REVIEWER).status_code == 202
+        assert vouchers.process_next_erp()
+        assert client.get(route, headers=REVIEWER).json()["status"] == result
+        if result == "mismatch":
+            assert client.post(route + "/send", headers=REVIEWER).status_code == 409
+    assert not vouchers.process_next_erp()
