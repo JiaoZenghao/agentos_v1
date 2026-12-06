@@ -1,5 +1,7 @@
 *
-!requirements.txt
+!.python-version
+!pyproject.toml
+!uv.lock
 !backend
 !backend/**
 !alembic.ini

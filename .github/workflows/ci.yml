@@ -34,11 +34,11 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+          version: "0.13.9"
+          require-checksums: true
+          cache-dependency-glob: uv.lock
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "26"
@@ -46,14 +46,15 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install storyboard renderer
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
-      - run: python -m pip install -r requirements-dev.txt
-      - run: python -m pytest -q
+      - run: uv python install
+      - run: uv sync --locked --managed-python --group dev
+      - run: uv run --locked python -m pytest -q
       - name: Check SQLite migration and schema
         env:
           DATABASE_URL: sqlite:///./ci.db
         run: |
-          python -m alembic upgrade head
-          python -m alembic check
+          uv run --locked python -m alembic upgrade head
+          uv run --locked python -m alembic check
       - working-directory: web
         run: npm ci
       - working-directory: web
@@ -71,13 +72,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
       - run: docker compose up -d --build --wait --wait-timeout 180
-      - run: python -m pip install 'httpx==0.28.1'
       - name: Exercise the web proxy and workers
-        run: python scripts/smoke.py
+        run: docker compose exec -T api python - --url http://web:3000/api/ < scripts/smoke.py
       - name: Check PostgreSQL application-role isolation
         run: docker compose exec -T api python - < scripts/check_rls.py
       - name: Export the images used by the smoke test
