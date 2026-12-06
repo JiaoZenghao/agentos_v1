@@ -4,7 +4,7 @@
 
 ## 在 Codex Cloud 开发
 
-使用当前项目的 checkout。Cloud 镜像需要 Python 3.12、uv、Node.js 22.13 以上、npm、curl、FFmpeg 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
+使用当前项目的 checkout。Cloud 镜像需要 Python 3.12、uv、Node.js 26.x、npm、curl、FFmpeg 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
 
 ```sh
 cd /workspace/agentos_v1

@@ -24,4 +24,4 @@ for lang in chi_sim eng; do
   fi
 done
 cd web
-npm ci --no-audit --no-fund
+npm ci --engine-strict --no-audit --no-fund
