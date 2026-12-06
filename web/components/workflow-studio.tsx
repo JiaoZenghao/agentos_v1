@@ -327,12 +327,16 @@ export function WorkflowStudio({ api, me }: { api: Api; me: Me }) {
             deleteKeyCode={admin ? ["Backspace", "Delete"] : null}
             onNodesChange={(changes) => {
               onNodesChange(changes);
-              if (changes.some((c) => ["position", "remove"].includes(c.type)))
+              if (
+                changes.getByType("position").length ||
+                changes.getByType("remove").length
+              ) {
                 setDirty(true);
+              }
             }}
             onEdgesChange={(changes) => {
               onEdgesChange(changes);
-              if (changes.some((c) => c.type === "remove")) setDirty(true);
+              if (changes.getByType("remove").length) setDirty(true);
             }}
             onConnect={connect}
           >
