@@ -53,3 +53,9 @@ NEXT_DIST_DIR=.next-build NEXT_TELEMETRY_DISABLED=1 npm --prefix web run build
 | [验证记录](docs/verification.md) | 已运行的检查、测试依赖及上线前需要现场验证的项目 |
 
 数字员工、私人笔记、带引用草稿及 Markdown 导出位于 **笔记本**。在 **流程画布** 可设置定时运行，暂停或恢复计划。用企业身份接入时，参阅 [成员配置](docs/access.md)。
+
+## 项目协作与 GitHub CI
+
+在 **项目协作** 创建工作区共享项目并拆分任务。成员可认领任务，再更新进度或释放；管理员可协助更新状态。并发修改时，工作台会读取较新的任务版本。
+
+GitHub Actions 在提交和拉取请求时运行 Python 测试、数据库迁移检查、TypeScript 检查与 Next.js 生产构建。独立的 Compose 作业使用 PostgreSQL、Redis 与 S3 兼容存储执行 HTTP 冒烟和数据库权限验证。

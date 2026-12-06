@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Layers3,
   NotebookPen,
+  FolderKanban,
   Workflow,
   House,
   MessagesSquare,
@@ -22,6 +23,7 @@ import type { LoginConfig, Me, Section } from "../lib/types";
 import { Home, Runs } from "./home";
 import { Knowledge, Documents } from "./knowledge";
 import { Vouchers } from "./vouchers";
+import { Projects } from "./projects";
 import { Notebooks } from "./notebooks";
 import { WorkflowStudio } from "./workflow-studio";
 import { Admin } from "./admin";
@@ -33,6 +35,7 @@ const nav = [
   { id: "chat", text: "知识问答", icon: MessagesSquare },
   { id: "documents", text: "文档库", icon: Files },
   { id: "vouchers", text: "单证复核", icon: ListChecks },
+  { id: "projects", text: "项目协作", icon: FolderKanban },
   { id: "notebooks", text: "笔记本", icon: NotebookPen },
   { id: "workflow", text: "流程画布", icon: Workflow },
   { id: "runs", text: "运行记录", icon: Terminal },
@@ -295,6 +298,7 @@ function Workspace({
           {me && section === "chat" && <Knowledge api={api} />}
           {me && section === "documents" && <Documents api={api} me={me} />}
           {me && section === "vouchers" && <Vouchers api={api} me={me} />}
+          {me && section === "projects" && <Projects api={api} me={me} />}
           {me && section === "notebooks" && <Notebooks api={api} me={me} />}
           {me && section === "workflow" && <WorkflowStudio api={api} me={me} />}
           {me && section === "runs" && <Runs api={api} />}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise both workflows through the running demo's HTTP API, including permissions."""
+"""Exercise knowledge, vouchers and project collaboration through the running demo."""
 
 import argparse
 import re
@@ -103,6 +103,39 @@ def smoke(client):
     records = call("GET", "admin/audit", "admin").json()
     assert sum(row["action"] == "voucher.approve" and row["resource"] == item for row in records) == 1
     print("PASS  后台抽取、跨部门隔离、人工纠错、重复确认、导出与审计")
+
+    project = call(
+        "POST",
+        "projects",
+        expected=201,
+        headers={"Idempotency-Key": case},
+        json={"name": f"试点协作 {case}", "description": "核对验收记录"},
+    ).json()
+    project_route = f"projects/{project['id']}"
+    task_args = {
+        "headers": {"Idempotency-Key": case},
+        "expected": 201,
+        "json": {"title": "复核单据", "description": "确认审批和导出"},
+    }
+    task = call("POST", project_route + "/tasks", **task_args).json()
+    assert call("POST", project_route + "/tasks", **task_args).json()["id"] == task["id"]
+    assert call("GET", project_route, "reviewer").json()["tasks"][0]["id"] == task["id"]
+    call("GET", project_route, "bob", expected=404)
+    task_route = project_route + "/tasks/" + task["id"]
+    claimed = call(
+        "PATCH",
+        task_route,
+        "reviewer",
+        json={"assignment": "claim", "status": "in_progress", "revision": task["revision"]},
+    ).json()
+    call("PATCH", task_route, expected=409, json={"assignment": "claim", "revision": task["revision"]})
+    call("PATCH", task_route, expected=403, json={"status": "done", "revision": claimed["revision"]})
+    done = call(
+        "PATCH", task_route, "reviewer", json={"status": "done", "revision": claimed["revision"]}
+    ).json()
+    assert done["status"] == "done"
+    assert call("GET", project_route).json()["tasks"][0]["assignee_id"] == "reviewer"
+    print("PASS  项目与任务协作、重复提交、部门隔离、认领与状态更新")
 
 
 if __name__ == "__main__":

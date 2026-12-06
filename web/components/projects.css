@@ -1,0 +1,61 @@
+.project-picker {
+  max-width: 360px;
+  margin-bottom: 16px;
+}
+.project-create {
+  margin-bottom: 16px;
+}
+.project-heading {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.project-heading > svg {
+  color: var(--orange);
+  flex: none;
+}
+.project-heading p,
+.task-detail p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 5px 0 9px;
+}
+.project-heading h2,
+.task-detail h3 {
+  overflow-wrap: anywhere;
+}
+.project-tasks {
+  padding: 0;
+  list-style: none;
+}
+.project-task {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: center;
+}
+.task-detail {
+  flex: 1;
+  min-width: min(220px, 100%);
+}
+.task-detail h3 {
+  margin: 6px 0;
+}
+.task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.task-error {
+  flex-basis: 100%;
+}
+.task-state-in_progress {
+  background: #faebd7;
+  color: #8d550a;
+}
+.task-state-done {
+  background: #e2eee4;
+  color: #346644;
+}
