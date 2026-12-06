@@ -1,0 +1,52 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata: {name: agentos-db}
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.12-202611300810-system-bookworm@sha256:627c06aa84ac3ec84c32b5d83c252e406bfdbdb98ae3b7b8f19da5a671af6d79
+  storage: {size: 40Gi}
+  affinity:
+    enablePodAntiAffinity: true
+    podAntiAffinityType: required
+    topologyKey: kubernetes.io/hostname
+  resources:
+    requests: {cpu: 500m, memory: 1Gi}
+    limits: {memory: 2Gi}
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+  bootstrap:
+    initdb:
+      database: agentos
+      owner: agentos_migrate
+      secret: {name: agentos-db-migrate}
+      postInitApplicationSQL: ["CREATE EXTENSION IF NOT EXISTS vector"]
+  managed:
+    roles:
+      - name: agentos_api
+        ensure: present
+        login: true
+        inherit: false
+        bypassrls: false
+        passwordSecret: {name: agentos-db-api}
+      - name: agentos_worker
+        ensure: present
+        login: true
+        inherit: false
+        bypassrls: false
+        passwordSecret: {name: agentos-db-worker}
+      - name: agno
+        ensure: present
+        login: true
+        inherit: false
+        passwordSecret: {name: agentos-db-runtime}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata: {name: agno}
+spec:
+  cluster: {name: agentos-db}
+  name: agno
+  owner: agno

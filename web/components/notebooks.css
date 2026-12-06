@@ -1,0 +1,102 @@
+.notebook-layout {
+  display: grid;
+  grid-template-columns: minmax(205px, 27%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.nb-list form,
+.nb-list nav {
+  display: grid;
+  gap: 10px;
+}
+.nb-list form button {
+  justify-self: start;
+}
+.nb-list nav {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  margin-top: 19px;
+}
+.nb-list nav button {
+  border: 0;
+  background: transparent;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  text-align: left;
+  padding: 9px;
+  border-radius: 6px;
+  color: inherit;
+}
+.nb-list nav button[aria-pressed="true"] {
+  background: var(--pale);
+  color: #8a4208;
+}
+.nb-list nav button span {
+  overflow-wrap: anywhere;
+}
+.nb-list nav svg {
+  flex: none;
+}
+.nb-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+  min-height: 215px;
+  gap: 10px;
+  color: var(--muted);
+}
+.nb-empty svg {
+  color: var(--orange);
+}
+.nb-book > h2 {
+  margin-bottom: 12px;
+  overflow-wrap: anywhere;
+}
+.nb-book .tabs {
+  margin: 0;
+}
+.nb-entry h3,
+.nb-profile h3 {
+  overflow-wrap: anywhere;
+}
+.nb-entry details {
+  margin: 12px 0;
+}
+.nb-text,
+.nb-profile p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.nb-source {
+  color: #954807;
+  text-align: left;
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  padding: 3px 0;
+}
+.nb-entry li p {
+  margin: 6px 0 14px;
+}
+.nb-entry .field-form {
+  margin: 14px 0;
+}
+@media (max-width: 800px) {
+  .notebook-layout {
+    grid-template-columns: 1fr;
+  }
+  .nb-list nav {
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  }
+  .nb-list form {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+  }
+  .nb-list form label {
+    flex: 1;
+  }
+}

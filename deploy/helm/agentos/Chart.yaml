@@ -1,0 +1,7 @@
+apiVersion: v2
+name: agentos
+description: Agno runtime and enterprise workspace for a three-node K3s cluster
+type: application
+version: 0.1.0
+appVersion: "1.0"
+kubeVersion: ">=1.26.0-0"

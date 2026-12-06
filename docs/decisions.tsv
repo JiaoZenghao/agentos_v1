@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-06T03:34:25Z	design	先交付两条可独立验收的业务链路	需求将画布与定时任务列入二期	README.md	两条首期链路进入开发
+2026-12-06T03:34:25Z	runtime	锁定 Agno 3.3.0	使用需求给出的验证基线	requirements.txt	已安装
+2026-12-06T03:51:41Z	validation	通过用户入口验证两条首期链路	同源代理、真实 Agno、处理队列与权限一同参与	scripts/smoke.py	通过
+2026-12-06T03:51:41Z	runtime	用真实数据库和两个运行时副本验证续流、接管与取消	单副本无法验证故障恢复语义	tests/test_runtime_recovery.py	通过
+2026-12-06T03:51:41Z	workflow	六类图节点使用受限类型与原生 Agno Workflow	发布前拒绝环和非法分支，人审需要可恢复状态	tests/test_workflows.py	通过
+2026-12-06T03:51:41Z	evaluation	将企业资料质量和三物理节点演练列为现场验收	开发机和合成样本无法测出客户的准确率或机房 RTO	docs/verification.md	待现场验收
+2026-12-06T03:54:15Z	recovery	重试复用首次提交给模型的证据并复查权限	防止模型重放旧结果时界面关联新版本引用	tests/test_knowledge.py	升级版本、撤权及空证据回归通过

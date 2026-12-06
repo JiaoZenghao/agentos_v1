@@ -1,0 +1,17 @@
+groups:
+  - name: agentos-platform
+    rules:
+      - alert: AgentOSQueueBacklog
+        expr: max by (queue) (agentos_queue_jobs{state=~"pending|queued"}) > 50
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AgentOS {{ $labels.queue }} has over 50 waiting jobs"
+      - alert: AgentOSApiServerErrors
+        expr: sum(rate(agentos_api_request_seconds_count{status=~"5.."}[5m])) / clamp_min(sum(rate(agentos_api_request_seconds_count[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 5% of platform API requests returned server errors"

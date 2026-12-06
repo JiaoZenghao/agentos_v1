@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+agentos.db*
+*.db-journal
+.data/
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+*.tsbuildinfo

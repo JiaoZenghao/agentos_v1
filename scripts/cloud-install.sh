@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/.data/uv-cache}"
+export npm_config_cache="${npm_config_cache:-$PWD/.data/npm-cache}"
+mkdir -p "$UV_CACHE_DIR" .data/tessdata
+if [[ ! -x .venv/bin/python ]]; then
+  uv venv .venv --python 3.12
+fi
+uv pip install --python .venv/bin/python -r requirements-dev.txt
+command -v tesseract >/dev/null
+base=https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/87416418657359cb625c412a48b6e1d6d41c29bd
+for lang in chi_sim eng; do
+  case "$lang" in
+    chi_sim) sum=a5fcb6f0db1e1d6d8522f39db4e848f05984669172e584e8d76b6b3141e1f730 ;;
+    eng) sum=7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2 ;;
+  esac
+  path=".data/tessdata/$lang.traineddata"
+  if [[ ! -f "$path" ]] || ! echo "$sum  $path" | sha256sum --check --status; then
+    curl --fail --silent --show-error --location "$base/$lang.traineddata" -o "$path.tmp"
+    echo "$sum  $path.tmp" | sha256sum --check
+    mv "$path.tmp" "$path"
+  fi
+done
+cd web
+npm ci --no-audit --no-fund

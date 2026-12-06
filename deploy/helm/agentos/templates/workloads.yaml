@@ -1,0 +1,105 @@
+{{- $root := . }}
+{{- if lt (int .Values.replicas) 2 }}{{ fail "Set replicas >= 2 for rolling updates" }}{{ end }}
+{{- range $component := list "web" "api" "runtime" "worker" }}
+{{- $name := printf "%s-%s" $root.Release.Name $component }}
+{{- $port := index (dict "web" 3000 "api" 8100 "runtime" 8200) $component }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: {{ $root.Values.replicas }}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels: &selector
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      labels: *selector
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels: *selector
+      containers:
+        - name: {{ $component }}
+          image: {{ required (printf "Set images.%s" (ternary "web" "platform" (eq $component "web"))) (ternary $root.Values.images.web $root.Values.images.platform (eq $component "web")) | quote }}
+          securityContext:
+            runAsUser: {{ ternary 1000 10001 (eq $component "web") }}
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          {{- if eq $component "runtime" }}
+          command: ["uvicorn", "backend.runtime:app", "--host", "0.0.0.0", "--port", "8200"]
+          {{- else if eq $component "worker" }}
+          command: ["python", "-m", "backend.worker"]
+          {{- end }}
+          envFrom:
+            - secretRef: {name: {{ index $root.Values.secrets $component }}}
+          env:
+            - {name: AGENTOS_DEMO, value: "0"}
+            {{- if eq $component "web" }}
+            - {name: PLATFORM_API_URL, value: "http://{{ $root.Release.Name }}-api:8100"}
+            {{- else }}
+            - {name: AGNO_DURABLE, value: "1"}
+            - {name: AGNO_TELEMETRY, value: "false"}
+            - {name: OTEL_SERVICE_NAME, value: "agentos-{{ $component }}"}
+            {{- if eq $component "api" }}
+            - {name: MCP_ALLOWED_HOSTS, value: "{{ $root.Release.Name }}-api:8100"}
+            - {name: MCP_ALLOWED_ORIGINS, value: "https://{{ $root.Values.ingress.host }}"}
+            {{- end }}
+            {{- if and $root.Values.monitoring.enabled (eq $component "worker") }}
+            - {name: WORKER_METRICS_PORT, value: "9101"}
+            {{- end }}
+            {{- if ne $component "runtime" }}
+            - {name: OBJECT_STORE, value: "s3"}
+            - {name: OCR_LANG, value: "chi_sim+eng"}
+            - {name: RUNTIME_URL, value: "http://{{ $root.Release.Name }}-runtime:8200"}
+            {{- end }}
+            {{- end }}
+          {{- if $port }}
+          ports:
+            - {name: http, containerPort: {{ $port }}}
+          readinessProbe:
+            httpGet: {path: {{ ternary "/" "/health" (eq $component "web") }}, port: http}
+            timeoutSeconds: 3
+            periodSeconds: 5
+          {{- end }}
+          {{- if and $root.Values.monitoring.enabled (eq $component "worker") }}
+          ports: [{name: metrics, containerPort: 9101}]
+          {{- end }}
+          resources: {{ toYaml (index $root.Values.resources $component) | nindent 12 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{ $name }}}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+{{- if $port }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ $root.Release.Name }}
+    app.kubernetes.io/component: {{ $component }}
+  ports: [{name: http, port: {{ $port }}, targetPort: http}]
+{{- end }}
+{{- end }}

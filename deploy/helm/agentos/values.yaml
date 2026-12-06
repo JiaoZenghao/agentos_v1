@@ -1,0 +1,33 @@
+# Supply internally built images (use registry/repository@sha256:digest).
+images:
+  platform: ""
+  web: ""
+imagePullSecrets: []
+replicas: 2
+secrets:
+  web: agentos-web
+  api: agentos-api
+  runtime: agentos-runtime
+  worker: agentos-worker
+  migrate: agentos-migrate
+ingress:
+  className: traefik
+  host: ""
+  tlsSecret: agentos-tls
+resources:
+  web:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  api:
+    requests: {cpu: 250m, memory: 384Mi}
+    limits: {memory: 1Gi}
+  runtime:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  worker:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {memory: 2Gi}
+monitoring:
+  enabled: false
+  namespace: monitoring
+  podLabels: {app.kubernetes.io/name: prometheus}

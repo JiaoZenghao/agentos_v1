@@ -1,0 +1,36 @@
+apiVersion: databases.spotahome.com/v1
+kind: RedisFailover
+metadata: {name: agentos}
+spec:
+  auth: {secretPath: agentos-redis-auth}
+  redis:
+    replicas: 3
+    image: redis:7.4-alpine
+    customConfig: ["appendonly yes"]
+    storage:
+      keepAfterDeletion: true
+      persistentVolumeClaim:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests: {storage: 5Gi}
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector: {matchLabels: {app.kubernetes.io/component: redis}}
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 512Mi}
+  sentinel:
+    replicas: 3
+    image: redis:7.4-alpine
+    # The operator configures mymaster with quorum 2.
+    topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector: {matchLabels: {app.kubernetes.io/component: sentinel}}
+    resources:
+      requests: {cpu: 50m, memory: 64Mi}
+      limits: {memory: 128Mi}

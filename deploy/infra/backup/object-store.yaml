@@ -1,0 +1,14 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata: {name: agentos-backups}
+spec:
+  retentionPolicy: "30d"
+  configuration:
+    # Set the real destination in an independent failure domain before applying.
+    destinationPath: s3://replace-with-enterprise-backup-bucket/agentos/
+    endpointURL: https://backup-s3.example.invalid
+    s3Credentials:
+      accessKeyId: {name: agentos-backup-s3, key: AWS_ACCESS_KEY_ID}
+      secretAccessKey: {name: agentos-backup-s3, key: AWS_SECRET_ACCESS_KEY}
+    wal: {compression: gzip, maxParallel: 4}
+    data: {compression: gzip}

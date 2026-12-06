@@ -1,0 +1,42 @@
+x-redis: &redis
+  image: redis:7.4-alpine
+  tmpfs: [/data]
+x-replica: &replica
+  <<: *redis
+  command: [redis-server, --replicaof, leader, "6379", --masterauth, drill-only, --requirepass, drill-only]
+  depends_on: [leader]
+x-sentinel: &sentinel
+  <<: *redis
+  depends_on: [leader]
+  entrypoint: [sh, -ec]
+  command:
+    - |
+      initial_ip=$$(getent hosts leader | awk 'NR == 1 {print $$1}')
+      test -n "$$initial_ip"
+      cat >/tmp/sentinel.conf <<CONFIG
+      port 26379
+      sentinel monitor mymaster $$initial_ip 6379 2
+      sentinel auth-pass mymaster drill-only
+      sentinel down-after-milliseconds mymaster 1500
+      sentinel failover-timeout mymaster 10000
+      CONFIG
+      exec redis-server /tmp/sentinel.conf --sentinel
+services:
+  leader:
+    <<: *redis
+    command: [redis-server, --requirepass, drill-only]
+  replica1: *replica
+  replica2: *replica
+  sentinel1: *sentinel
+  sentinel2: *sentinel
+  sentinel3: *sentinel
+  probe:
+    image: agentos-platform:dev
+    environment:
+      AGENTOS_DEMO: "1"
+      PYTHONPATH: /srv/agentos
+      AGNO_TELEMETRY: "false"
+      REDIS_SENTINELS: sentinel1:26379,sentinel2:26379,sentinel3:26379
+      REDIS_PASSWORD: drill-only
+    command: [python, -u, /tmp/sentinel_probe.py]
+    volumes: [./sentinel_probe.py:/tmp/sentinel_probe.py:ro]

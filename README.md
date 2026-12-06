@@ -1,0 +1,55 @@
+# 企业 AgentOS 工作台
+
+基于开源 Agno 3.3.0 的中文工作台。员工可以在自己的工作区上传资料、提问并打开引用原件；复核员可以校对单证字段并导出确认结果。管理员可以发布配置、回滚版本、管理模型配额，并通过运行与审计记录追溯操作。
+
+## 在 Codex Cloud 开发
+
+使用当前项目的 checkout。Cloud 镜像需要 Python 3.12、uv、Node.js 22.13 以上、npm、curl 和 Tesseract。首次安装时会校验中英文 OCR 语言文件的 SHA-256。
+
+```sh
+cd /workspace/agentos_v1
+./scripts/cloud-install.sh
+.venv/bin/python scripts/cloud-dev.py
+```
+
+打开本机的 3000 端口。启动器在回环地址启动 Next.js、平台 API、Agno Runtime 和后台 Worker，运行 Alembic 迁移，并在退出时关闭整组进程。业务数据和原件保存在忽略提交的 `.data/` 下。此模式使用 SQLite、本地对象目录和确定性的 Agno 模型，适合在没有企业凭证时开发。问答会摘录证据，单证模型识别带标签的字段。
+
+1. 在 **文档库** 上传一份制度，等状态变为已入库。在 **知识问答** 中提问，点击引用查看位置并下载对应版本。
+2. 在 **单证复核** 上传文本、PDF 或图片。待后台处理完成后，通过左下角身份菜单切换到复核员，修正字段，确认并导出 JSON。
+3. 切换到第二租户 Bob，检查可见资料。切换到管理员，在 **平台管理** 发布提示词、模型和工具配置，或在 **流程画布** 发布并试运行带人审的知识问答流程。
+
+可用这段合成单据体验复核，也可以上传实际的脱敏样本。
+
+```text
+单据编号：INV-835
+供应商：北海贸易
+日期：2026-08-17
+金额：260.00
+币种：CNY
+```
+
+## 验证当前 checkout
+
+在另一个终端执行。HTTP 冒烟会创建带唯一标识的合成样本，测试两个部门的权限、文档引用、断线续读、重复提交、审批和导出。
+
+```sh
+.venv/bin/python -m pytest -q
+.venv/bin/python scripts/smoke.py
+npm --prefix web run typecheck
+NEXT_DIST_DIR=.next-build NEXT_TELEMETRY_DISABLED=1 npm --prefix web run build
+```
+
+使用 PostgreSQL、Redis、S3 协议服务和持久 Agno 队列时，运行 `docker compose up -d --build`。两个启动方式默认占用同一 Web 端口；同时使用时可给 Compose 设置 `WEB_PORT=3300`。生产部署需要独立的企业身份源、模型网关、对象存储以及三节点集群。
+
+## 设计、部署与验收
+
+| 文档 | 内容 |
+|---|---|
+| [架构与边界](docs/architecture.md) | 数据归属、权限与发布版本、持久队列、流式恢复和部署选择 |
+| [部署与恢复](docs/operations.md) | Compose、K3s/Helm、CloudNativePG、Redis Sentinel、备份与故障演练 |
+| [模型与配额](docs/models.md) | 模型目录、数据分级、工作区白名单与计价 |
+| [受管 MCP](docs/mcp.md) | 使用受限工具查询调用者有权访问的知识 |
+| [试点评估](docs/evaluation.md) | Recall@5、引用正确率、字段准确率和人工修改率 |
+| [验证记录](docs/verification.md) | 已运行的检查、测试依赖及上线前需要现场验证的项目 |
+
+数字员工、私人笔记、带引用草稿及 Markdown 导出位于 **笔记本**。在 **流程画布** 可设置定时运行，暂停或恢复计划。用企业身份接入时，参阅 [成员配置](docs/access.md)。

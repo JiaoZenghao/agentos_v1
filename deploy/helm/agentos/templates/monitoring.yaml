@@ -1,0 +1,15 @@
+{{- if .Values.monitoring.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ .Release.Name }}-metrics}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+    matchExpressions: [{key: app.kubernetes.io/component, operator: In, values: [api, worker]}]
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.monitoring.namespace }}}}
+          podSelector: {matchLabels: {{ toJson .Values.monitoring.podLabels }}}
+      ports: [{protocol: TCP, port: 8100}, {protocol: TCP, port: 9101}]
+{{- end }}

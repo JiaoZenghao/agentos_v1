@@ -1,0 +1,120 @@
+name: agentos
+
+x-app: &app
+  image: agentos-platform:dev
+  build: .
+x-local-network: &local-network
+  NO_PROXY: "${NO_PROXY:-},localhost,127.0.0.1,db,redis,api,runtime,objects"
+  no_proxy: "${no_proxy:-},localhost,127.0.0.1,db,redis,api,runtime,objects"
+x-development: &development
+  <<: *local-network
+  AGENTOS_DEMO: "1"
+  AGNO_TELEMETRY: "false"
+  AGNO_DURABLE: "1"
+  RUNTIME_JWT_SECRET: local-demo-only-do-not-use-in-production
+  MODEL_ALIAS: default
+x-storage: &storage
+  <<: *local-network
+  OBJECT_STORE: s3
+  S3_ENDPOINT_URL: http://objects:8333
+  S3_BUCKET: agentos
+  AWS_ACCESS_KEY_ID: local-agentos
+  AWS_SECRET_ACCESS_KEY: local-storage-demo-only
+  AWS_DEFAULT_REGION: us-east-1
+x-platform: &platform
+  <<: [*development, *storage]
+  DATABASE_URL: postgresql+psycopg://agentos_api:demo-api@db:5432/agentos
+  RUNTIME_URL: http://runtime:8200
+  OCR_LANG: chi_sim+eng
+x-start: &start
+  migrate: {condition: service_completed_successfully}
+  bucket: {condition: service_completed_successfully}
+  runtime: {condition: service_healthy}
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.1-pg17
+    environment:
+      POSTGRES_DB: agentos
+      POSTGRES_PASSWORD: local-postgres-demo-only
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/compose/init.sql:/docker-entrypoint-initdb.d/01-platform.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "agentos"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  redis:
+    image: redis:7.4-alpine
+    command: [redis-server, --appendonly, "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  objects:
+    image: chrislusf/seaweedfs:4.06
+    command: [mini, -dir=/data, -ip=objects, -ip.bind=0.0.0.0]
+    environment: *storage
+    volumes: [objects:/data]
+  bucket:
+    <<: *app
+    depends_on: [objects]
+    environment: *storage
+    volumes: [./deploy/compose/create_bucket.py:/tmp/create_bucket.py:ro]
+    command: [python, /tmp/create_bucket.py]
+  migrate:
+    <<: *app
+    environment:
+      DATABASE_URL: postgresql+psycopg://agentos_migrate:demo-migrate@db:5432/agentos
+      AGNO_DATABASE_URL: postgresql+psycopg://agno:demo-runtime@db:5432/agno
+    depends_on:
+      db: {condition: service_healthy}
+    command: [sh, -ec, "alembic upgrade head && python -m backend.runtime_migrate"]
+  runtime:
+    <<: *app
+    environment:
+      <<: *development
+      AGNO_DATABASE_URL: postgresql+psycopg://agno:demo-runtime@db:5432/agno
+      REDIS_URL: redis://redis:6379/0
+    command: [uvicorn, backend.runtime:app, --host, 0.0.0.0, --port, "8200"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  api:
+    <<: *app
+    depends_on: *start
+    environment: *platform
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  worker:
+    <<: *app
+    command: [python, -m, backend.worker]
+    depends_on: *start
+    environment:
+      <<: *platform
+      WORKER_DATABASE_URL: postgresql+psycopg://agentos_worker:demo-worker@db:5432/agentos
+  web:
+    build: ./web
+    image: agentos-web:dev
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      AGENTOS_DEMO: "1"
+      <<: *local-network
+      PLATFORM_API_URL: http://api:8100
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+volumes:
+  pgdata:
+  redisdata:
+  objects:

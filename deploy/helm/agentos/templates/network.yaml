@@ -1,0 +1,26 @@
+{{- range $target, $sources := dict "runtime" (list "api" "worker") "api" (list "web") "worker" (list) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $.Release.Name }}-{{ $target }}}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $target }}
+  policyTypes: [Ingress]
+  {{- if $sources }}
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ $.Release.Name }}}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: {{ toJson $sources }}
+      ports:
+        - {protocol: TCP, port: {{ ternary 8200 8100 (eq $target "runtime") }}}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- end }}

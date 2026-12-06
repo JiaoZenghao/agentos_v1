@@ -1,0 +1,71 @@
+import time
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import sessionmaker
+
+from backend import platform_core as core
+from backend import schedules, workflows
+
+
+def test_recurring_slot_idempotency_and_membership_revocation(tmp_path, monkeypatch):
+    engine = core.make_engine(f"sqlite:///{tmp_path}/schedule.db")
+    factory = sessionmaker(engine, expire_on_commit=False)
+    core.Base.metadata.create_all(engine)
+    monkeypatch.setattr(core, "SessionLocal", factory)
+    monkeypatch.setattr(core, "WorkerSessionLocal", factory)
+    monkeypatch.setenv("AGENTOS_DEMO", "1")
+    app = FastAPI()
+    app.include_router(workflows.router)
+    app.include_router(schedules.router)
+    admin = {"Authorization": "Bearer dev-admin"}
+    alice = {"Authorization": "Bearer dev-alice"}
+    bob = {"Authorization": "Bearer dev-bob"}
+    graph = {
+        "nodes": [{"id": "in", "type": "input"}, {"id": "out", "type": "output"}],
+        "edges": [{"source": "in", "target": "out"}],
+    }
+    with TestClient(app) as client:
+        version = client.post("/workflows", headers=admin, json={"name": "值班", "graph": graph}).json()[
+            "id"
+        ]
+        res = client.post(
+            "/schedules",
+            headers=alice,
+            json={"workflow_id": version, "input": "交接", "interval_minutes": 1},
+        )
+        assert res.status_code == 201, res.text
+        sid = res.json()["id"]
+        assert client.get("/schedules", headers=bob).json() == []
+        assert client.patch("/schedules/" + sid, headers=bob, json={"enabled": False}).status_code == 404
+        assert not schedules.process_next_schedule()
+        due = int(time.time()) - 2
+        with factory.begin() as session:
+            session.get(schedules.Schedule, sid).next_at = due
+        assert schedules.process_next_schedule()
+        item = client.get("/schedules", headers=alice).json()[0]
+        assert item["last_run_id"] and not item["last_error"]
+        assert (
+            client.get("/workflow-runs/" + item["last_run_id"], headers=alice).json()["status"]
+            == "completed"
+        )
+        with factory.begin() as session:
+            session.get(schedules.Schedule, sid).next_at = due
+        assert schedules.process_next_schedule()
+        with factory.begin() as session:
+            assert session.scalar(select(func.count()).select_from(core.PlatformRun)) == 1
+            session.get(schedules.Schedule, sid).next_at = due + 1
+        assert not client.patch("/schedules/" + sid, headers=alice, json={"enabled": False}).json()[
+            "enabled"
+        ]
+        assert not schedules.process_next_schedule()
+        client.patch("/schedules/" + sid, headers=alice, json={"enabled": True}).raise_for_status()
+        with factory.begin() as session:
+            session.get(schedules.Schedule, sid).next_at = due + 1
+        monkeypatch.delenv("AGENTOS_DEMO")
+        assert schedules.process_next_schedule()
+        with factory() as session:
+            row = session.get(schedules.Schedule, sid)
+            assert not row.enabled and "成员资格" in row.last_error
+            assert session.scalar(select(func.count()).select_from(core.PlatformRun)) == 1
