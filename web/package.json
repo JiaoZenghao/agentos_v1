@@ -9,7 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": "26.x"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.2.3",
