@@ -1,5 +1,6 @@
 """Read-only Streamable HTTP MCP surface for the signed-in workspace."""
 
+import json
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -29,8 +30,8 @@ class SearchArgs(BaseModel):
 SEARCH = types.Tool(
     name=TOOL_NAME,
     description="检索当前工作区允许访问的知识库，返回文档版本、引用位置与摘录。",
-    inputSchema=SearchArgs.model_json_schema(),
-    annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+    input_schema=SearchArgs.model_json_schema(),
+    annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
 )
 
 
@@ -47,14 +48,14 @@ class ProjectTasks(ProjectPage):
 PROJECTS = types.Tool(
     name="projects.list",
     description="分页列出当前工作区的共享项目。",
-    inputSchema=ProjectPage.model_json_schema(),
-    annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+    input_schema=ProjectPage.model_json_schema(),
+    annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
 )
 TASKS = types.Tool(
     name="projects.tasks",
     description="分页列出当前工作区指定项目中的任务及其进度。",
-    inputSchema=ProjectTasks.model_json_schema(),
-    annotations=types.ToolAnnotations(readOnlyHint=True, openWorldHint=False),
+    input_schema=ProjectTasks.model_json_schema(),
+    annotations=types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
 )
 MANAGED = (SEARCH, PROJECTS, TASKS)
 
@@ -128,25 +129,34 @@ class MCPResponse(Response):
         self.ctx = ctx
 
     async def __call__(self, scope, receive, send):
-        server = Server("enterprise-agentos", version="1.0")
+        async def list_tools(_context, _params):
+            return types.ListToolsResult(tools=await run_in_threadpool(listed, self.ctx))
 
-        @server.list_tools()
-        async def list_tools():
-            return await run_in_threadpool(listed, self.ctx)
-
-        @server.call_tool()
-        async def call_tool(name, arguments):
-            if name not in {tool.name for tool in MANAGED}:
-                raise ValueError("该工具未注册")
+        async def call_tool(_context, params):
+            name = params.name
+            arguments = params.arguments or {}
             try:
                 if name == TOOL_NAME:
-                    return await run_in_threadpool(search, self.ctx, SearchArgs.model_validate(arguments))
-                schema = ProjectTasks if name == TASKS.name else ProjectPage
-                return await run_in_threadpool(read_projects, self.ctx, name, schema.model_validate(arguments))
+                    result = await run_in_threadpool(search, self.ctx, SearchArgs.model_validate(arguments))
+                elif name in (PROJECTS.name, TASKS.name):
+                    schema = ProjectTasks if name == TASKS.name else ProjectPage
+                    result = await run_in_threadpool(read_projects, self.ctx, name, schema.model_validate(arguments))
+                else:
+                    return types.CallToolResult(
+                        is_error=True, content=[types.TextContent(type="text", text="该工具未注册")]
+                    )
             except HTTPException as error:
-                raise ValueError(f"{error.status_code} · {error.detail}") from None
+                message = f"{error.status_code} · {error.detail}"
             except Exception:
-                raise ValueError("工具调用暂时不可用") from None
+                message = "工具调用暂时不可用"
+            else:
+                return types.CallToolResult(
+                    structured_content=result,
+                    content=[types.TextContent(type="text", text=json.dumps(result, ensure_ascii=False))],
+                )
+            return types.CallToolResult(is_error=True, content=[types.TextContent(type="text", text=message)])
+
+        server = Server("enterprise-agentos", version="1.0", on_list_tools=list_tools, on_call_tool=call_tool)
 
         hosts = os.getenv("MCP_ALLOWED_HOSTS", "127.0.0.1,127.0.0.1:*,localhost,localhost:*,api:8100")
         origins = os.getenv("MCP_ALLOWED_ORIGINS", "")
