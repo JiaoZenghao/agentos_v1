@@ -1,0 +1,23 @@
+name: 功能需求
+description: 描述用户目标与可执行的验收条件
+title: "feat: "
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 用户目标
+      description: 谁遇到什么问题，希望完成什么操作？
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收条件
+      description: 给出场景、操作和可观察的结果。注明涉及的数据权限、迁移或部署条件。
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 相关资料
+      description: 链接已有 Issue、设计稿和脱敏样例。

@@ -1,0 +1,114 @@
+name: AgentOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable version without a v prefix, for example 1.2.3
+        type: string
+        required: true
+      publish:
+        description: Publish a new version tag and GitHub Release after CI passes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agentos-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Check source and operator
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require a version and the main default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$DEFAULT_BRANCH" == main && "$GITHUB_REF" == refs/heads/main ]] || {
+            echo 'Dispatch the release from the main default branch.' >&2
+            exit 1
+          }
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo 'Enter a stable major.minor.patch version.' >&2
+            exit 1
+          }
+      - name: Require repository administration permission for publication
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          set -euo pipefail
+          for operator in "$GITHUB_ACTOR" "$TRIGGERING_ACTOR"; do
+            permission=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$operator/permission" --jq '.permission')
+            [[ "$permission" == admin ]] || { echo 'Publication requires a repository administrator.' >&2; exit 1; }
+          done
+
+  candidate:
+    name: Verify and package
+    needs: validate
+    uses: ./.github/workflows/ci.yml
+    with:
+      release_version: ${{ inputs.version }}
+
+  preview:
+    name: Report release candidate
+    needs: candidate
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Link the tested artifacts
+        env:
+          ARTIFACT_ID: ${{ needs.candidate.outputs.image_artifact_id }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          printf 'Candidate **v%s** at `%s`. [Download tested images, manifest and checksums](%s/%s/actions/runs/%s/artifacts/%s).\n' \
+            "$VERSION" "$GITHUB_SHA" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$ARTIFACT_ID" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish new release
+    needs: [candidate, preview]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release-publish.py
+          sparse-checkout-cone-mode: false
+      - name: Create or recover the private draft
+        id: stage
+        env:
+          VERSION: ${{ inputs.version }}
+          CANDIDATE_ID: ${{ needs.candidate.outputs.image_artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release-publish.py prepare
+      - name: Download the original verified candidate
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          artifact-ids: ${{ steps.stage.outputs.artifact_id }}
+          run-id: ${{ steps.stage.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: release-assets
+          merge-multiple: true
+      - name: Verify artifacts and publish
+        working-directory: release-assets
+        env:
+          VERSION: ${{ inputs.version }}
+          RELEASE_ID: ${{ steps.stage.outputs.release_id }}
+          SOURCE_RUN: ${{ steps.stage.outputs.run_id }}
+          SOURCE_ARTIFACT: ${{ steps.stage.outputs.artifact_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          python3 ../scripts/release-publish.py publish

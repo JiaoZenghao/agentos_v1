@@ -1,0 +1,32 @@
+name: Track repository work
+on:
+  issues:
+    types: [opened, reopened]
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions: {}
+
+jobs:
+  add:
+    if: vars.GH_PROJECT_URL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the configured board belongs to this repository owner
+        env:
+          BOARD_URL: ${{ vars.GH_PROJECT_URL }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          python - <<'PY'
+          import os, re
+          url = os.environ["BOARD_URL"]
+          owner = re.escape(os.environ["OWNER"])
+          if not re.fullmatch(rf"https://github\.com/(?:users|orgs)/{owner}/projects/[1-9][0-9]*", url):
+              raise SystemExit("GH_PROJECT_URL must be the canonical URL of a project owned by the repository owner")
+          PY
+      # This job uses only event metadata. There is no checkout or execution of PR content.
+      - uses: actions/add-to-project@244f685bbc3b7adfa8466e08b698b5577571133e # v1.0.2
+        with:
+          project-url: ${{ vars.GH_PROJECT_URL }}
+          github-token: ${{ secrets.GH_PROJECT_TOKEN }}

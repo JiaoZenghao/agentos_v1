@@ -4,12 +4,23 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      release_version:
+        description: Export the tested images for this release version
+        type: string
+        required: false
+        default: ""
+    outputs:
+      image_artifact_id:
+        description: Actions artifact containing the tested release images
+        value: ${{ jobs.compose.outputs.image_artifact_id }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: agentos-ci-${{ github.workflow }}-${{ github.ref }}
+  group: agentos-ci-${{ github.workflow }}-${{ inputs.release_version && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +62,9 @@ jobs:
   compose:
     name: PostgreSQL, Redis and S3 smoke
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
+    outputs:
+      image_artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -65,6 +78,21 @@ jobs:
         run: python scripts/smoke.py
       - name: Check PostgreSQL application-role isolation
         run: docker compose exec -T api python - < scripts/check_rls.py
+      - name: Export the images used by the smoke test
+        if: inputs.release_version != ''
+        env:
+          VERSION: ${{ inputs.release_version }}
+        run: scripts/release-images.sh "$VERSION" "$RUNNER_TEMP/release-assets"
+      - name: Upload release candidate
+        if: inputs.release_version != ''
+        id: upload
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: agentos-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-assets/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
       - name: Capture service status and logs on failure
         if: failure()
         run: |
