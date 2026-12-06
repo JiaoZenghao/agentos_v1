@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.2.3",
-    "@xyflow/react": "^12.12.1",
+    "@xyflow/react": "^13.0.3",
     "class-variance-authority": "^0.7.1",
     "lucide-react": "^1.87.0",
     "next": "16.5.0",
