@@ -54,6 +54,10 @@ NEXT_DIST_DIR=.next-build NEXT_TELEMETRY_DISABLED=1 npm --prefix web run build
 
 数字员工、私人笔记、带引用草稿及 Markdown 导出位于 **笔记本**。在 **流程画布** 可设置定时运行，暂停或恢复计划。用企业身份接入时，参阅 [成员配置](docs/access.md)。
 
+## 软件工厂
+
+用 GitHub Issues 和 Projects 接收需求，在 Codex Cloud 中按 pstack 执行开发与验证。GitHub Actions 运行交付检查，生成带提交 SHA 的发布候选。[软件工厂操作手册](docs/software-factory.md)
+
 ## 项目协作与 GitHub CI
 
 在 **项目协作** 创建工作区共享项目并拆分任务。成员可认领任务，再更新进度或释放；管理员可协助更新状态。并发修改时，工作台会读取较新的任务版本。

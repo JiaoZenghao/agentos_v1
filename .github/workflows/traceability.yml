@@ -1,0 +1,42 @@
+name: Delivery traceability
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+    branches: [main]
+
+permissions:
+  issues: read
+
+jobs:
+  issue:
+    name: Linked delivery issue
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify the PR closes an issue in the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+              body = json.load(event)["pull_request"]["body"] or ""
+          numbers = set(re.findall(r"(?im)^\s*(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?)\s+#([1-9][0-9]{0,8})\s*$", body))
+          if not numbers:
+              raise SystemExit("Add a line such as Closes #123, referring to an issue in this repository.")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          for number in sorted(numbers, key=int):
+              result = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/issues/{number}", "--jq", "has(\"pull_request\")"],
+                  check=True, capture_output=True, text=True,
+              )
+              if result.stdout.strip() != "false":
+                  raise SystemExit(f"#{number} must refer to an issue, not a pull request.")
+          print("Verified delivery issue(s):", ", ".join(f"#{n}" for n in sorted(numbers, key=int)))
+          PY
