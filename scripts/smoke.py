@@ -148,6 +148,10 @@ def smoke(client):
     }
     release = call("POST", "marketplace", "admin", expected=201, **publish).json()
     assert call("POST", "marketplace", "admin", **publish).json()["id"] == release["id"]
+    call(
+        "POST", "marketplace", "admin", expected=409, data=publish["data"],
+        files={"file": ("report.json", b"changed", "application/json")},
+    )
     path = f"marketplace/{release['id']}/download"
     assert call("GET", path).content == report.content
     call("GET", path, "bob", expected=404)

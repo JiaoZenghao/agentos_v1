@@ -90,7 +90,7 @@ def publish(
     }
     description = description.strip()
     insert = {"postgresql": pg_insert, "sqlite": sqlite_insert}[session.get_bind().dialect.name]
-    result = session.execute(
+    inserted_id = session.scalar(
         insert(ArtifactRelease)
         .values(
             **identity,
@@ -101,9 +101,10 @@ def publish(
             published_by=ctx.user_id,
         )
         .on_conflict_do_nothing(index_elements=list(identity))
+        .returning(ArtifactRelease.id)
     )
     release = session.scalars(select(ArtifactRelease).filter_by(**identity)).one()
-    if not result.rowcount:
+    if inserted_id is None:
         if (release.storage_key, release.filename, release.description) != (key, filename, description):
             raise HTTPException(409, "此版本已发布，请使用新的版本号")
         response.status_code = 200
